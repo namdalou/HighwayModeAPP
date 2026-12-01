@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.23.1**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.23.2**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -116,6 +116,15 @@
   - `EngineHost.setNavInstruction` → `HighwayEngine.setNavInstruction`。案内の文が変わったら前方経路を作り直し、`buildRoute` で `NavGuide.plan`（JCT の乗り換え先を `NavForkChooser` で選び直す）→ `NavGuide.match`（降りる IC）。降りる IC より先の施設は一覧に出しません。結果は `FacilityView.navExit` / `navNote` と `HighwaySnapshot.nav`（`NavView`）。
   - 照合は文を解釈せず、前方経路の施設名・分岐の先の道路名と路線番号・ランプの行き先が案内の文に含まれるかで決めます（言い回しの違いに強くするため）。通知の実際の形は実機で未確認なので、開発者向け設定の「ナビアプリの連携（確認用）」（v2.16 で名前を変更）で受け取った文字（部品の名前つき）を見てもらい、合わない言い回しがあれば `NavText` / `NavGuide` を直してください。
   - **Android Auto の画面で案内しているとき（v2.23）**：利用者の報告「スマホで案内しているときは出るが、Android Auto の画面の Google マップで案内しているときは出ない」。車の画面で案内しているとき、スマホには「運転モード」などの実行中の通知が出たままで、次の案内は別の通知（車の画面に出す案内の通知など）で届くことがある、と考えて、①読む通知を「知っているナビのアプリ（`APPS`）・Android Auto（`AUTO_PKG` = `com.google.android.projection.gearhead`）・種類が `CATEGORY_NAVIGATION`」の**実行中でないものにも**広げた（実行中でない通知と Android Auto の通知は、距離と `NavText.hasManeuver` の両方があるときだけ案内）、②`texts` で入れ子の Bundle（`androidx.car.app.EXTENSIONS` の `content_title`・`content_text`（Car App Library の CarAppExtender。Android Auto のナビのアプリは、ほかのアプリが前にあるとき案内をこの形の通知で出す決まり）、`android.car.EXTENSIONS`、`android.wearable.EXTENSIONS` のページ）を 3 段までたどり（`nested`。名前は「car:content_title」「wear:page:title」。`TEXT_KEYS`・`SKIP_KEYS` で文字らしい項目だけ）、`tickerText`・`headsUpContentView`、ほかに文字が無いときだけ `publicVersion` も読む。`NavText.isTitle` は「:title」「content_title」で終わる名前も題名として距離を読む、③案内の通知が消えても `CLEAR_AFTER_MS`（6 秒）待ってから消す、④確認用に最近の通知 15 件（`recentReport`。時刻・アプリ・実行中か・種類・チャンネル・番号・判定・部品）。**Google マップが車の画面で案内しているときにスマホへ何を出すかは未確認**。まだ出ないと言われたら、案内中の「最近受け取ったナビの通知（15 件）」のコピーをもらう（通知に案内が無ければ、通知からは読めない）。`APPS` に HERE WeGo・Sygic・TomTom GO・OsmAnd・Magic Earth を足した。
+  - **案内を出し続ける（v2.23.2）**：利用者の実機の記録で、Android Auto で Google マップが案内しているとき、このアプリに切り替えるとスマホに案内の通知（title「東に進む」・subText「20:56 着」・`car:text`「0 m」・`car:sub_text`「到着時刻: 20:56」）が一度出て数秒で消えると分かった（v2.23 は消えて 6 秒後に帯を消していた・読み取り待ちのうちに消えた通知は捨てていた）。いまは:
+    - `onRemoved` は読み取り待ちの通知を捨てず（`removedWhilePending`）、読んでから `handleRemoved`。
+    - 案内中の通知が消えた・案内でない内容に変わったとき、`EngineHost.carConnected` か、その通知が実行中でない・`car:` の部品つき（`activeTransient`）なら `startHold`（`held`）。それ以外（スマホだけ）は `scheduleClear`（6 秒）。
+    - 出し続けている間は `tick`（1 秒ごと）で `EngineHost.latest.speedKmh` を足して `traveledM` を増やし、帯の距離を減らす（10m 単位）。案内地点を `PASSED_M`（150m）過ぎた・距離の無い案内のまま `NO_DIST_STALE_M`（800m）走ったら、帯を「案内中・HH:mm 着」（`holdingText`）にし、エンジンの経路合わせから外す（`staleNoted`）。
+    - やめる（`checkHold`）：到着予定時刻（`NavText.etaOf` →`etaWallMs`）＋10 分・到着予定が分からず 45 分・「目的地/到着」の案内地点を 100m 過ぎた・車とのつながりが切れて 60 秒。出し続けている間に同じアプリが案内中でない通知（`NavText.isNotGuidance`：運転モード・ナビを開始など）を出したら 6 秒で消す。新しい案内が来たら `held` を解く。
+    - 距離 5m 未満（「0 m」）は距離なし（`MIN_DIST_M`）。
+    - **目的地だけの案内（`statusOnly`）**：Yahoo!カーナビの通知は題名＝目的地・本文「バックグランド時の案内：ON」で、次の案内が無い。`NavText.statusOf` で目的地を取り、ほかの案内を出していないときだけ帯に「目的地 ○○」（エンジンには渡さない。目的地の名前を出口と取り違えないため）。moviLink の通知は「位置情報取得中／ナビ利用中の為、位置情報を取得しています」だけで、出せるものが無い。
+    - 確認用の記録（`recentReport`）は 30 件、同じ通知・同じ内容は回数をまとめ（新しい方 6 件の中）、消えた通知（`消えた:`）と判断（`event`：出し続けます・消す予定・消しました・案内地点を過ぎました）も入れる。
+    - **まだ未確認**：Android Auto で案内中、Google マップが曲がるたびに案内の通知を出すか（出なければ、案内地点を過ぎたあとは「案内中」のまま）。Yahoo!カーナビ・moviLink を Android Auto で案内させたまま、このアプリを前に出したときに、Android Auto の決まり（ほかのアプリが前のときは案内を通知で出す）どおりの通知が出るか。
   - このアプリは Android Auto の `NavigationManager.navigationStarted()` を呼びません（呼ぶと、ナビ中のほかのアプリ（Google マップ）のナビが止められる可能性がある）。ナビ連携のため、今後も呼ばないでください。
   - **音楽の画面の案内の帯（v2.6）**：`NavNotifications` が読んだ案内を `com.example.spectrum.Guidance` に入れ（`Prefs.navBanner`。経路合わせ `Prefs.navSync` とは別にオン・オフ）、`PlayerRenderer` がスペアナの区画の上を帯にして描きます（`guideSplit`・`drawGuidance`。一般道でも、スマホ・車の両方）。矢印は通知の大きなアイコン（1 色の図形なら白くする `maneuverIcon`）、無ければ案内の文から `Guidance.arrowFor` で推定して描く。帯のタップはスマホだけ、案内を出しているナビのアプリを開く（`PlayerView.onGuideTap` → `NavNotifications.openNavApp`）。`NavNotifications.install` はエンジンの起動・`MainActivity`・`HighwayCarAppService` のどこから呼んでもよい（エンジンが動いていなくても帯を出すため）。
 - **再生位置のバー（v2.14）**：スマホはバーに触れたら指に合わせて動かし（`PlayerView` → `PlayerRenderer.isSeekAt` / `scrubTo` / `endScrub`。動かしている間は丸いつまみと、上に移る先の時刻の吹き出し）、離した位置へ `NowPlaying.seekToFraction`。v2.13 までは離したときだけ位置が変わっていた。`seekToFraction` は移る先（`pendingSeekMs`）を覚え、音楽アプリが新しい位置を知らせる（`PlaybackState.lastPositionUpdateTime` が新しくなる）まで最大 2 秒はその位置を表示する（一瞬前の位置に戻って見えないように）。車の画面はタップで移る（引きずりの開始位置が分からないため）。
@@ -154,7 +163,7 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.23 時点で 120 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.23.2 時点で 122 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **元データの取得（v2.23.1）**：2026-11-22・11-30 の定期実行が、Geofabrik（`download.geofabrik.de`）につながらずに失敗した（curl の exit 7。`--retry` は既定では接続の失敗を再試行しない）。いまは `--retry-all-errors`（6 回・60 秒おき）で再試行し、取れなければ予備の OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。**この作業環境からは確かめられていない URL**）から取る。500MB より小さいファイルは使わない。まだ失敗するときは、実行の記録の「取得:」「取得元:」の行を見る。
@@ -178,9 +187,14 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.23.1 時点）
+## 実機で未確認の点（v2.23.2 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.23.2 で入れたもの:
+
+- Android Auto で Google マップが案内しているとき、このアプリに切り替えても帯が出続けるか（距離が減っていくか、案内地点を過ぎたら「案内中・到着予定」になるか、次の案内で替わるか）。案内を終えたとき・到着したとき・車から外したときに帯が消えるか（消えないときは「最近受け取ったナビの通知（30 件）」のコピーをもらう）。
+- Yahoo!カーナビで案内中に「目的地 ○○」の帯が出るか。Android Auto で Yahoo!カーナビ・moviLink を案内させたまま、このアプリに切り替えたときに案内の通知が出るか（記録の 30 件で確かめる）。
 
 v2.23.1 で入れたもの:
 

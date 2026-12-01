@@ -44,6 +44,41 @@ object NavText {
     /** 「〇〇IC」「〇〇JCT」など（英字の単語の一部は除く） */
     private val ROAD_POINT = Regex("(?<![A-Za-z])(IC|JCT|SIC|SA|PA)(?![A-Za-z])")
 
+    /**
+     * 到着予定時刻（「20:56 着」「到着時刻: 20:56」「20:56 に到着」）の時と分。無ければ null（v2.23.2。
+     * 案内の通知が消えたあとも案内を出し続けるとき、いつまで出すかの目安にする）
+     */
+    fun etaOf(pieces: List<Pair<String, String>>): IntArray? {
+        for ((_, t) in pieces) {
+            if (!isEta(t)) continue
+            val m = TIME.find(t) ?: continue
+            val hm = m.value.replace('：', ':').split(':')
+            val h = hm[0].toIntOrNull() ?: continue
+            val mi = hm[1].toIntOrNull() ?: continue
+            if (h in 0..23 && mi in 0..59) return intArrayOf(h, mi)
+        }
+        return null
+    }
+
+    /** 案内中であることだけを知らせる通知の言葉（次の案内は出さないナビのアプリ。Yahoo!カーナビの「バックグランド時の案内：ON」など） */
+    private val STATUS = listOf("バックグランド時の案内", "バックグラウンド時の案内", "ルート案内中")
+
+    /**
+     * 次の案内（曲がる方向・距離）は出さないが、ナビ中であることと目的地を出す通知なら、その目的地（v2.23.2）。
+     * 例: Yahoo!カーナビ（題名「スズキ浜松工場」・本文「バックグランド時の案内：ON」）。当てはまらなければ null
+     */
+    fun statusOf(pieces: List<Pair<String, String>>, appName: String? = null): String? {
+        val all = pieces.joinToString(" ") { it.second }
+        if (STATUS.none { squash(all, lower = false).contains(squash(it, lower = false)) }) return null
+        if (isNotGuidance(all)) return null
+        val title = pieces.firstOrNull { isTitle(it.first) }?.second?.trim() ?: return null
+        if (title.length < 2 || STATUS.any { title.contains(it) }) return null
+        // アプリの名前だけの題名（「Yahoo! カーナビ」など）は目的地ではない
+        if (appName != null && squash(title, lower = true) == squash(appName, lower = true)) return null
+        if (title.contains("カーナビ")) return null
+        return title
+    }
+
     /** 題名の部品か（標準の題名・ナビのアプリの独自の表示の題名・入れ子の情報の題名） */
     fun isTitle(name: String): Boolean =
         name == "nav_title" || name == "title" || name.endsWith(":title") || name.endsWith("content_title")

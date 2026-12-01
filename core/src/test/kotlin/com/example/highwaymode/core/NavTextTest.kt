@@ -60,6 +60,32 @@ class NavTextTest {
     }
 
     @Test
+    fun androidAutoNotificationOfGoogleMaps() {
+        // v2.23.2: 利用者の実機の記録（Android Auto で Google マップを出したあと、このアプリに切り替えたとき）
+        val a = parse("title" to "東に進む", "subText" to "20:56 着", "car:text" to "0 m", "car:sub_text" to "到着時刻: 20:56")!!
+        assertTrue(a.guidance)
+        assertEquals("東に進む", a.instruction)
+        assertEquals(0.0, a.distanceM!!, 0.01)
+        val eta = NavText.etaOf(listOf("title" to "東に進む", "subText" to "20:56 着"))!!
+        assertEquals(20, eta[0])
+        assertEquals(56, eta[1])
+        assertEquals(21, NavText.etaOf(listOf("car:sub_text" to "到着時刻: 21:05"))!![0])
+        assertNull(NavText.etaOf(listOf("title" to "300 m", "text" to "右方向です")))
+    }
+
+    @Test
+    fun statusOnlyNotifications() {
+        // Yahoo!カーナビ: 次の案内は出さず、目的地と「バックグランド時の案内：ON」だけ
+        assertEquals("スズキ浜松工場", NavText.statusOf(listOf("title" to "スズキ浜松工場", "text" to "バックグランド時の案内：ON"), "Yahoo!カーナビ"))
+        assertNull(NavText.statusOf(listOf("text" to "タップしてカーナビアプリを起動"), "Yahoo!カーナビ"))
+        assertNull(NavText.statusOf(listOf("title" to "Yahoo! カーナビ", "text" to "Android Autoで動作中"), "Yahoo!カーナビ"))
+        // moviLink の「位置情報取得中」は目的地が無いので当てはまらない
+        assertNull(NavText.statusOf(listOf("title" to "位置情報取得中", "text" to "ナビ利用中の為、位置情報を取得しています"), "moviLink"))
+        // 案内ではない（次の案内として扱わない）
+        assertFalse(parse("title" to "スズキ浜松工場", "text" to "バックグランド時の案内：ON")!!.guidance)
+    }
+
+    @Test
     fun guidanceWithDistanceInTheTitle() {
         val a = parse("title" to "500 m", "text" to "国道1号 を右折")!!
         assertTrue(a.guidance)

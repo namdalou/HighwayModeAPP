@@ -183,7 +183,7 @@ class DevSettingsActivity : Activity() {
         val navRow = ui.actionRow(gm, "最後に受け取ったナビの通知", "アプリの名前・案内として扱ったか・通知の文字（部品の名前つき）・読み取った距離と案内・照合の結果") {
             showNavDebug()
         }
-        ui.actionRow(gm, "最近受け取ったナビの通知（15 件）", "ナビのアプリ・Android Auto の通知を新しい順に（実行中か・種類・判定・文字）。Android Auto の画面で案内しているときに出ない場合は、案内中にここをコピーしてください") {
+        ui.actionRow(gm, "最近受け取ったナビの通知（30 件）", "ナビのアプリ・Android Auto の通知と消えた通知を新しい順に（実行中か・種類・判定・文字。同じ内容はまとめる）と、案内を出し続けた・消した理由。Android Auto の画面で案内しているときに出ない場合は、案内中にここをコピーしてください") {
             val msg = NavNotifications.recentReport()
             AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
                 .setTitle("最近受け取ったナビの通知")
@@ -380,8 +380,18 @@ class DevSettingsActivity : Activity() {
             append("受信: ").append(if (NavNotifications.lastReadWallMs == 0L) "まだありません" else Formats.clock(NavNotifications.lastReadWallMs)).append('\n')
             append("アプリ: ").append(NavNotifications.lastApp ?: "—").append('\n')
             append("判定: ").append(NavNotifications.lastVerdict ?: "—").append('\n')
-            append("ナビ中: ").append(if (NavNotifications.active) "はい" else "いいえ").append('\n')
-            append("距離: ").append(NavNotifications.lastDistanceM?.let { Formats.distance(it) } ?: "読み取れず").append('\n')
+            append("ナビ中: ").append(
+                when {
+                    !NavNotifications.active -> "いいえ"
+                    NavNotifications.held -> "はい（案内の通知は消えたが、最後の案内を出し続けている）"
+                    NavNotifications.statusOnly -> "はい（目的地だけ。次の案内は通知に無い）"
+                    else -> "はい"
+                }
+            ).append('\n')
+            append("距離: ").append(NavNotifications.lastDistanceM?.let { Formats.distance(it) } ?: "読み取れず")
+            if (NavNotifications.active) append("（読んでから走った距離 ").append(Formats.distance(NavNotifications.traveledM)).append("）")
+            append('\n')
+            if (NavNotifications.etaWallMs > 0L) append("到着予定: ").append(Formats.clock(NavNotifications.etaWallMs)).append('\n')
             append("案内: ").append(NavNotifications.lastText ?: "—").append('\n')
             append("矢印の画像: ").append(if (NavNotifications.lastIconOk) "読み取れた" else "読み取れず（案内の文から矢印を描く）").append("\n\n")
             append("照合: ").append(
