@@ -231,7 +231,8 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
             "マイクで録音・保存・送信はしません。\n\n" +
             "・通知: 走行中の次の施設などを通知に出します。\n\n" +
             "・通知へのアクセス（あとで設定画面で許可）: 再生中の曲名・ジャケットと、カーナビのアプリの次の案内を読み取ります。\n\n" +
-            "渋滞情報を使う設定にしたときだけ、前方の道路の位置を、選んだ渋滞情報の提供元へ送ります。"
+            "渋滞情報を使う設定にしたときだけ、前方の道路の位置を、選んだ渋滞情報の提供元へ送ります。" +
+            "また、アプリに入っている地図データに無い地域を走るときは、その周りの地図を OpenStreetMap の公開サーバーから取得します（おおよその位置が伝わります）。"
         disclosureDialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("このアプリが使う情報と権限")
             .setMessage(msg)
@@ -402,6 +403,7 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
         private const val REQ_PERMS = 10
         private const val REQ_BUTTON = 11
         /** 最初の説明（使う情報と権限）の版。説明の内容を変えたら上げる（同意済みの人にも、許可が足りなければもう一度出す） */
-        private const val DISCLOSURE_VERSION = 1
+        /** 説明の内容を変えたら上げる（v2.23.1: 地図の取得のことを足して 2） */
+        private const val DISCLOSURE_VERSION = 2
     }
 }

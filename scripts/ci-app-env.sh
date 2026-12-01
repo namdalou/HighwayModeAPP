@@ -30,9 +30,17 @@ case "$APP_ID" in
   com.example.*) echo "::error::Google Play は com.example で始まるアプリ ID を受け付けません: $APP_ID"; exit 1 ;;
 esac
 
-# 版番号: 2026-01-01 からの経過分（どのワークフローから作っても必ず増える）
+# 版番号（versionCode）: 2026-01-01 からの経過分（どのワークフローから作っても必ず増え、ビルドごとに違う）。
+# Google Play は同じ版番号のファイルを 2 回は受け付けない（一度上げたファイルは、別のトラックへは「ライブラリから追加」で使う）
 VERSION_CODE=$(( ($(date -u +%s) - 1767225600) / 60 ))
+# 版（versionName）: app/build.gradle.kts の versionName
+VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+if [ -z "$VERSION_NAME" ]; then VERSION_NAME="0"; fi
+# できたファイルの名前に版と版番号を入れる（前に作ったファイルと取り違えないように。v2.23.1）
+OUT_NAME="HighwayMode-v${VERSION_NAME}-${VERSION_CODE}"
 
 echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
 echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-echo "アプリ ID: $APP_ID / 版番号: $VERSION_CODE"
+echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+echo "OUT_NAME=$OUT_NAME" >> "$GITHUB_ENV"
+echo "アプリ ID: $APP_ID / 版: $VERSION_NAME / 版番号: $VERSION_CODE"

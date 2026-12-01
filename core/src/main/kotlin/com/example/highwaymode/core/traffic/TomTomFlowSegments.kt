@@ -39,10 +39,13 @@ class TomTomFlowSegments(private val apiKey: String) {
         var jam = 0
         var slow = 0
         var firstError: Exception? = null
+        val start = System.currentTimeMillis()
         for (d in POINTS_M) {
             if (d > rangeM || d > q.lengthM) break
             if (covered.any { d >= it[0] && d <= it[1] }) continue
             cancel?.check()
+            // 通信が遅いときに長く止めない（近い地点から問い合わせている）
+            if (System.currentTimeMillis() - start > TomTomFlowTiles.TIME_BUDGET_MS) break
             val p = pointAt(q, d) ?: break
             asked++
             val seg = try {

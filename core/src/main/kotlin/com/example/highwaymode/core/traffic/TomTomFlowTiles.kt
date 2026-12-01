@@ -81,13 +81,19 @@ class TomTomFlowTiles(private val apiKey: String) {
         var failed = 0
         var firstError: Exception? = null
         var consecutive = 0
+        var skipped = 0
         val now = System.currentTimeMillis()
         synchronized(cache) {
             val it = cache.entries.iterator()
             while (it.hasNext()) if (now - it.next().value.first > CACHE_MS) it.remove()
         }
-        for (t in tiles) {
+        for ((i, t) in tiles.withIndex()) {
             cancel?.check()
+            // 通信が遅いときに、渋滞情報の取得のスレッドを長く止めない（残りのタイルは次の取得で。近い順に読んでいる）
+            if (System.currentTimeMillis() - now > TIME_BUDGET_MS) {
+                skipped = tiles.size - i
+                break
+            }
             val (x, y) = t[0] to t[1]
             val key = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
             val bytes = try {
@@ -120,6 +126,7 @@ class TomTomFlowTiles(private val apiKey: String) {
             } else {
                 append("${ok} 枚")
                 if (failed > 0) append("（読めなかった ${failed} 枚: ").append(firstError?.let { short(it) } ?: "").append("）")
+                if (skipped > 0) append("（時間切れで読まなかった ${skipped} 枚）")
                 append("・線 ${stats.lines}（速さの値つき ${stats.withLevel}）・経路の近くの遅い区間 ${stats.near}（渋滞 ${stats.jam}・混雑 ${stats.slow}）")
                 if (!stats.minLevel.isNaN()) append(String.format(java.util.Locale.US, "・値の範囲 %.2f〜%.2f", stats.minLevel, stats.maxLevel))
                 if (stats.closures > 0) append("・通行止めの印 ${stats.closures}")
@@ -169,6 +176,8 @@ class TomTomFlowTiles(private val apiKey: String) {
         const val CACHE_MS = 100_000L
         /** タイルが使えなかったとき、地点ごとの流れに切り替えておく時間 */
         const val TILE_BLOCK_MS = 30 * 60_000L
+        /** 1 回の取得で流れを読むのにかける時間の上限（タイル・地点ごと） */
+        const val TIME_BUDGET_MS = 40_000L
 
         /** 速さの比から種類（渋滞・混雑・やや遅い）。タイル・地点ごとの流れで共通 */
         fun kindFor(ratio: Double): TrafficKind = when {
