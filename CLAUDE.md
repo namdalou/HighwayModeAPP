@@ -7,13 +7,13 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.23.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.23.1**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
 - 利用者は日本語で依頼します。返答・README・画面の文言は日本語で書いてください。
 - 利用者は PC で直接ビルドしていません。GitHub リポジトリ **HighwayModeAPP** の main で GitHub Actions の **build-app** を手動実行し、できた AAB を Play Console の**内部アプリ共有**に上げ（v2.21 から。それまでは内部テスト）、リンクから入れて実機（スマホ＋車）で確認しています。
-- **作業が終わったら、利用者から別の指示が無い限り、コミット → プッシュ → Pull Request を作って main へマージし、main で GitHub Actions の build-app を実行するところまで行ってください**（利用者の指示。v2.4 から）。build-app が成功したら、実行結果の URL と成果物（Artifacts の `HighwayMode-app` の中の `HighwayMode.aab`）を知らせます。利用者はその AAB を Play Console の内部アプリ共有に上げます（APK を上げることもある。どちらも Google Play ストアが入れるので「Google Play から入れた」扱い）。
+- **作業が終わったら、利用者から別の指示が無い限り、コミット → プッシュ → Pull Request を作って main へマージし、main で GitHub Actions の build-app を実行するところまで行ってください**（利用者の指示。v2.4 から）。build-app が成功したら、実行結果の URL と成果物（v2.23.1 から Artifacts の `HighwayMode-app-v<版>-<版番号>` の中の `HighwayMode-v<版>-<版番号>.aab`。版番号は実行の記録の「版番号」か Summary に出る）を知らせます。利用者はその AAB を Play Console に上げます（v2.22 からクローズド テスト。内部アプリ共有に APK を上げることもある。どれも Google Play ストアが入れるので「Google Play から入れた」扱い）。
 - 地図データの作り直し（build-hwdb）は毎週自動で動くので、利用者に頼まれたときだけ手動で実行します（そのときは build-hwdb が終わってから build-app を実行する。build-app は公開済みの最新の地図データを同梱するため）。
 - 利用者は手元のフォルダ（GitHub Desktop、Windows）も使います。古いフォルダの中身で置き換えると `.github`（build-app）などが消えるので（v2.4 の直前に一度消えた）、手元で触る前に「Fetch origin → Pull origin」で main を最新にするよう案内してください。
 - 変更をまとめて渡すときは、README の先頭に「今回の更新（vX.Y）」の表（ご要望 → 対応）を追加し、それまでの「今回の更新」は「vX.Y の更新」に改名してください。版を上げるときは `versionName` も更新してください。
@@ -131,13 +131,15 @@
   - Play ストアの版に上書きできる APK が要るときは、Play Console の App Bundle Explorer の「署名済みのユニバーサル APK」（README の「更新と設定の引き継ぎ」）。build-app の APK どうしは同じアップロード鍵なので上書きで更新できる（鍵が無いとデバッグ鍵になり、ビルドのたびに変わる）。
 - **Google Play での公開の準備（v2.20）**：利用者の指示「参考の記事（新規アプリを Google Play で公開するまでの流れ）を見て、公開にあたって追加・修正したほうがいい点を直して（難読化など）。プライバシーポリシーの URL とデータ セーフティの申告も」。Play Console に入力する内容と公開の流れは **`docs/PLAY_CONSOLE.md`**（データ セーフティの回答・常駐サービスの申告の文・コンテンツのレーティング・ストアの説明文の下書き・個人アカウントの 12 人／14 日のテスト・Android Auto の審査）。
   - R8：公開版は前から `isMinifyEnabled = true`。v2.20 で `isShrinkResources = true`、`proguard-rules.pro` で `Log.v/d/i` を消す（`-assumenosideeffects`。警告・エラーは残す）・行番号を残す。`mapping.txt` は AAB に入り（Play Console が自動で使う）、build-app の成果物にも入れる。リソースを名前で探す処理（`getIdentifier`）は使っていない。反射は Shizuku の `newProcess` だけ（規則で残す）。
-  - 目立つ開示：`MainActivity.showDisclosure`。足りない権限があり、`LocalState.disclosureVersion` が `DISCLOSURE_VERSION` 未満なら、権限の確認の前に「このアプリが使う情報と権限」を出す（「同意して続ける」で確認へ、「あとで」でこの起動の間は出さない）。前の版から更新して権限がそろっている人には出さない。**説明の内容を変えたら `DISCLOSURE_VERSION` を上げる**。`LocalState`（SharedPreferences `local_state`）はこのインストールだけの状態で、バックアップ・書き出しに入れない。
+  - 目立つ開示：`MainActivity.showDisclosure`。足りない権限があり、`LocalState.disclosureVersion` が `DISCLOSURE_VERSION` 未満なら、権限の確認の前に「このアプリが使う情報と権限」を出す（「同意して続ける」で確認へ、「あとで」でこの起動の間は出さない）。前の版から更新して権限がそろっている人には出さない。**説明の内容を変えたら `DISCLOSURE_VERSION` を上げる**（v2.23.1 で 2。地図データに無い地域の地図を Overpass から取ると、おおよその位置が伝わることを足した）。設定の「このアプリについて」の説明も、端末の外へ送るもの（渋滞情報の問い合わせ・地図の取得）を PRIVACY.md と同じにする（v2.23.0 までは「位置情報は外へ送らない」と書いていた）。`LocalState`（SharedPreferences `local_state`）はこのインストールだけの状態で、バックアップ・書き出しに入れない。
   - プライバシーポリシー：`BuildConfig.PRIVACY_POLICY_URL`（Gradle の `-Papp.privacyUrl`。build-app・build-hwdb はリポジトリ変数 `PRIVACY_URL`、無ければ `https://github.com/<リポジトリ>/blob/main/docs/PRIVACY.md`）を `SettingsDialogs.openPrivacyPolicy` で開く（設定の「その他」・最初の説明・「このアプリについて」）。`docs/PRIVACY.md` を変えたら最終更新日も直す。**新しく端末の外へ送る情報・権限を増やしたら、PRIVACY.md と `docs/PLAY_CONSOLE.md` のデータ セーフティの回答も直す**。
   - アプリ内アップデート・レビュー（`play/PlayFeatures`。`com.google.android.play:app-update`・`review`）：`MainActivity.onStart` から少し待って確かめる。アップデートは Google Play に新しい版が出て `UPDATE_STALE_DAYS`（2）日たったら FLEXIBLE で勧め（1 日 1 回）、ダウンロードが終わったら再起動して更新するかを聞く。レビューは高速道路に入った回数（`Prefs.highwayTrips`。`DualMode` が数える）が 3 回以上・使い始めて 3 日以上で 1 回、次は 120 日後（`Prefs.reviewAskedMs`）。どちらも画面にフォーカスがあり（ほかの案内が出ていない）、車につながっておらず、高速道路を走っておらず、10km/h 未満のときだけ。Google Play 以外から入れたときは黙って何もしない。この作業環境では Google の Maven につながらないので、作業用の小さなビルドには代用品（stubs）を置き、実物の API は GitHub Actions のビルドで確かめる。
   - 入れなかったもの：Firebase（解析・クラッシュの収集。プライバシーの方針と合わない）・広告（AdMob・UMP）・課金。クラッシュは Play Console の Android Vitals で見る。
   - **Android Auto の審査（v2.21 で調べ直し）**：品質の決まりのうち、NF-1（自分で道案内）・NF-2（地図の面には地図だけ）・**SA-1（動く絵を出さない。運転中に使う分類すべて）**・**ST-1（文字を自動で流さない）**・PC-1 などに合わない。**スペアナを車の画面に出したまま製品版の審査を通す方法は無い**。審査が配布を止めるのはオープン テスト・製品版だけ（内部アプリ共有・内部テストは審査なし、クローズド テストは指摘のメールだけ）。利用者は**内部アプリ共有で使う**ことにした（v2.21）。詳しくは `docs/PLAY_CONSOLE.md` の 8 章。
   - **アプリ内アップデート・レビューは v2.21 から既定で止める**（`BuildConfig.PLAY_IN_APP`。Gradle の `-Papp.playInApp=true` で有効）。内部アプリ共有の版には働かず、内部テストの版（別の鍵）への更新を勧めるおそれがあるため。
 - **内部アプリ共有（v2.21）**：AAB・APK のどちらを上げても Google Play ストアが入れるので、インストール元は Google Play。判定は `AutoDiagnostics.isFromPlay`（installer・initiator・update owner（Android 14 以降）のどれかが `com.android.vending`）。Google が内部アプリ共有用の鍵で署名し直すので、内部テスト・build-app の APK とは上書きし合えない（切り替えは「設定の引き継ぎ」で書き出し → 入れ直し → 読み込み。Shizuku の許可は入れ直しで消える）。開発者向け設定の「Android Auto の状態」に署名の証明書の SHA-256 を出す（起動時の `maybeShowOnce` は `collect(withSigner = false)` で軽く）。手順は README の「内部アプリ共有で入れる」。
+- **版番号とクローズド テスト（v2.23.1）**：利用者の報告「v2.23.0 は内部のバージョン（版番号）が既存のものと重複していてアップロードできなかった」。build-app の版番号（`scripts/ci-app-env.sh` の `VERSION_CODE` = 2026-01-01 からの経過分）は v2.21 が 463041・v2.22 が 463265・v2.23.0 が 466258 で重なっていなかったので、同じファイルを 2 回上げた（リリースを破棄しても、上げたことのある版番号は使用済みのまま）か、同じ名前 `HighwayMode.aab` の前のファイルを選んだと考えられる。v2.23.1 から、できるファイルの名前に版と版番号を入れ（`OUT_NAME` = `HighwayMode-v<版>-<版番号>`。Artifacts の名前・build-hwdb のリリースのファイルも）、実行結果の Summary に上げ方を出し、設定の「このアプリについて」にも版番号を出す。同じ AAB を別のトラックで使うときは Play Console の「ライブラリから追加」。版番号の仕組みは変えていない（変えるなら、いままでより必ず大きくなるように）。
+  - **審査の指摘「Auto アプリの品質に関するガイドライン: 許可されていないカテゴリ」**（2026-11 のクローズド テストの審査。「これらの問題を含むアプリ アップデートは承認されません」・期限「日付は未定」）：車の画面の機能が Android Auto で認められた種類に当たらない、という指摘。[Distribute to cars](https://developer.android.com/training/cars/distribute) ではクローズド テストは Non-blocking（知らされるだけで承認される）、オープン テスト・製品版は Blocking。クローズド テストでは配布を続けられる。製品版に出すなら車の画面を作り替える必要がある（`docs/PLAY_CONSOLE.md` の 8 章）。**審査を避ける方法は使わない・案内しない**。
 - **内部アプリ共有の条件・クローズド テスト（v2.22）**：Play Console で「未公開のアプリ」（審査前）のままだと内部アプリ共有は「アプリを公開する必要があります」で使えない。セットアップを済ませてリリースを審査に送り、通ると使える。利用者はクローズド テストを始めた（クローズド テストの版は内部テストと同じアプリ署名鍵）。テスターが送れるよう、設定の「その他」に「不具合を報告する」（`SettingsDialogs.shareProblemReport`：`CrashLog.report`・`DualCarScreen.areaInfo`・版を見せてから、共有の画面で利用者が送り先を選ぶ。アプリは自分で送らない）。
 - **起動を速くする（v2.21）**：`app/src/main/baseline-prof.txt`（このアプリの `com/example/**` と `androidx/car/app/**` 全体のワイルドカードの規則）と `androidx.profileinstaller`。AAB は Google Play がインストール時に、APK は初回起動後に端末が空いたとき（bg-dexopt）に前もって機械語にする。
 - **不具合の記録（v2.21）**：`CrashLog`（`HighwayApp`（Application）で `install`）。落ちたとき（捕まえていない例外）に `files/crash_last.txt` へ書いてから Android に任せる。落ちずに済んだ失敗は `CrashLog.note`（最近 30 件。同じものは 10 秒に 1 回）で、車の画面の描画・テンプレート・タップ（`CarTemplates.safe`・`click`、`DualCarScreen`）から呼ぶ。開発者向け設定の「不具合の記録」で表示・コピー・削除。端末の外へは送らない・バックアップに入れない（`backup_rules` は含めるものだけを書いている）。
@@ -155,6 +157,7 @@
 - テスト：`./gradlew :core:test`（JVM のみ。v2.23 時点で 120 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
+  - **元データの取得（v2.23.1）**：2026-11-22・11-30 の定期実行が、Geofabrik（`download.geofabrik.de`）につながらずに失敗した（curl の exit 7。`--retry` は既定では接続の失敗を再試行しない）。いまは `--retry-all-errors`（6 回・60 秒おき）で再試行し、取れなければ予備の OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。**この作業環境からは確かめられていない URL**）から取る。500MB より小さいファイルは使わない。まだ失敗するときは、実行の記録の「取得:」「取得元:」の行を見る。
 - **IC の入口側（v2.17。`FacilityExtractor.resolveEntrances`）**：利用者の報告「バイパスで、IC の出口を過ぎて消えたあと、同じ IC の合流側（下道からの入口）をもう一度 IC として表示した」。原因は OSM の IC の名前の付いた分岐ノードが入口の合流点にもある（「○○IC」「○○IC入口」。`FacilityNameParser` は「入口」を外して同じ IC として読む）こと。IC・SIC の地点ごとに、60m（`Params.rampNearDist`）以内の頂点に本線から出るランプがあれば出口、合流するランプだけなら入口、どちらも無ければ名前の「出口」「入口」（`Parsed.entryWord`）で決め、入口・不明の地点は、同じ車線の前後 3km（`entrancePairDist`。`walkRoad`）に同じ IC の出口があれば消す（入口の地点は、不明の地点（出口の分岐ノードが分岐から離れて登録されたもの）も出口とみなす）。入口だけなら「出口なし」の写し（id + "e"）にする。エンジンでも、通過した IC（いちばん近い前方の IC が一覧から消え、その位置を走り過ぎた）と同じ種別・名前の IC を、同じ向き（90° 以内）で 3km（`REPASS_SUPPRESS_M`）走るまで出さない（`passedIcs`・`notePassedIc`）。テストは `IcEntranceTest`（直す前のコードでは「豊川IC→見附IC→豊川IC→…」と繰り返し出ることを確かめた）。
 - **主要バイパスの判定（v2.15 で作り直し。`core/graph/BypassClassifier`）**：利用者の報告「バイパスでない一般道が、5km 先のバイパスの IC の延長として対象になった」（国道 23 号の名四国道）。いまの決まり：①信号・横断歩道・踏切のノード（`OsmDataSet.barrierNodes`。データ作成ツールの `OsmXmlLoader`・Overpass の取得の両方で読む）と、国道どうしの平面交差を「区切り」にする（反対車線にも写し、ウェイの途中なら分ける `prepare`）、②IC の間（10km 以内）・前後 1.5km を候補にする（区切りはまたがない）、③区切り無しでつながったひと続きの区間に、出口の IC が 2 か所以上・長さ 3km 以上のときだけ採用、④自動車専用・有料の区間どうしの間（道のりが両端の距離の 1.3 倍＋300m 以内。峠の旧道を除くため）と、そこから続く IC のある区間は採用。
   - 判定を変えたら、**確認用のワークフロー check-bypass**（`.github/workflows/check-bypass.yml`。`claude/**` のブランチで判定・datatool を変えて push すると自動で動く。全国のデータで判定して一覧を出すだけで、公開はしない）の結果を見る。一覧は記録（ログ）の最後に、名前ごとにまとめて出る（`BypassClassifier.summary`）。この作業環境からは記録のファイルを直接取れない（保存先のホストが許可されていない）ので、GitHub の MCP の `get_job_logs`（`return_content: true`・`tail_lines` は 170 くらい）で読む。細かい一覧は Artifacts の `bypass-report`。
@@ -175,9 +178,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.23 時点）
+## 実機で未確認の点（v2.23.1 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.23.1 で入れたもの:
+
+- クローズド テストに `HighwayMode-v2.23.1-<版番号>.aab` を上げられるか（版番号の重複が出ないか）。設定の「このアプリについて」の版番号が Play Console のバージョン コードと同じか。
+- 次の定期実行の build-hwdb（毎週月曜 3:17）が成功するか（Geofabrik につながるか、予備の OpenStreetMap France から取れるか）。
+- 最初の説明（使う情報と権限）の新しい文。権限が足りない人にだけもう一度出るか。
 
 v2.23 で入れたもの:
 

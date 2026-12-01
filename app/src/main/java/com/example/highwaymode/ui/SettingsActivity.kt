@@ -376,7 +376,8 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         ui.actionRow(ot, "プライバシーポリシー", "このアプリが使う情報と、その扱い（ブラウザで開きます）") {
             SettingsDialogs.openPrivacyPolicy(this)
         }
-        ui.actionRow(ot, "このアプリについて", null) { showAbout() }.value("版 ${BuildConfig.VERSION_NAME}", SettingsUi.C_SUB)
+        // 版と版番号（Google Play Console の「バージョン コード」と同じ数）
+        ui.actionRow(ot, "このアプリについて", null) { showAbout() }.value("版 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", SettingsUi.C_SUB)
     }
 
     /** スペアナの表示の種類・色を変えた（スマホと車の画面にはすぐ反映される） */
@@ -814,13 +815,13 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             ・ハイウェイモード: 前方の IC / JCT / SA / PA / スマート IC / 本線料金所までの距離と到着予定時刻、SA/PA の設備、ETC 専用、渋滞・事故・通行止め、オービスを表示します。
             ・Android Auto に対応しています（車速・ETC カード・燃料の情報も使います）。
 
-            位置情報・再生中の曲の情報・音の解析結果は端末の中だけで使い、外へ送りません（録音もしません）。
+            再生中の曲の情報・音の解析結果は端末の中だけで使い、外へ送りません（録音もしません）。位置情報も端末の中で使います。外へ送るのは、渋滞情報を使う設定にしたときの提供元への問い合わせ（前方の道路の位置）と、地図データに無い地域を走るときの地図の取得（おおよその位置）だけです。開発者に送ることはありません。
 
             地図データ © OpenStreetMap contributors（ODbL）
             施設・設備・ETC 専用の情報は OpenStreetMap の登録内容に依存します。運転中は画面を注視せず、安全を最優先にしてください。
         """.trimIndent()
         AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
-            .setTitle(getString(R.string.app_name) + "　版 " + BuildConfig.VERSION_NAME)
+            .setTitle(getString(R.string.app_name) + "　版 " + BuildConfig.VERSION_NAME + "（" + BuildConfig.VERSION_CODE + "）")
             .setMessage(msg)
             .setPositiveButton("閉じる", null)
             .setNeutralButton("プライバシーポリシー") { _, _ -> SettingsDialogs.openPrivacyPolicy(this) }

@@ -5,7 +5,7 @@
 #  - 公開先:
 #      releases/download/hwdb-YYYYMMDD/japan-highways.hwdb   … データ本体（版ごと）
 #      releases/download/hwdb-latest/hwdb-manifest.json      … アプリが「地図データを更新」で読む目録（固定 URL）
-#      releases/download/hwdb-YYYYMMDD/app-release.apk       … データ同梱 APK
+#      releases/download/hwdb-YYYYMMDD/HighwayMode-v<版>-<版番号>.apk … データ同梱 APK（v2.23.1 から版と版番号を名前に入れる）
 #  - アプリの配布 URL は自動で
 #      https://github.com/<このリポジトリ>/releases/download/hwdb-latest/hwdb-manifest.json
 #    になる（ビルド時に埋め込み。アプリの設定画面で変更も可）。
@@ -57,9 +57,31 @@ jobs:
       - name: Install osmium-tool
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
 
-      - name: Download Japan extract (Geofabrik)
+      - name: Download Japan extract (Geofabrik, spare - OpenStreetMap France)
         run: |
-          curl -fL --retry 5 --retry-delay 30 -o japan.osm.pbf https://download.geofabrik.de/asia/japan-latest.osm.pbf
+          # 配布元に一時的につながらないことがある（2026-11-22・11-30 は Geofabrik に接続できず、再試行もされずに失敗した。
+          # curl の --retry は既定では接続の失敗を再試行しない）。接続の失敗も間をあけて再試行し、それでも取れなければ
+          # 予備の配布元（OpenStreetMap France の地域の切り出し。中身は同じ OpenStreetMap のデータ）から取る
+          ok=""
+          for url in \
+            https://download.geofabrik.de/asia/japan-latest.osm.pbf \
+            https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf; do
+            echo "取得: $url"
+            if curl -fL --retry 6 --retry-all-errors --retry-delay 60 --connect-timeout 30 -o japan.osm.pbf "$url"; then
+              size=$(stat -c %s japan.osm.pbf)
+              # 日本全体は約 2GB。小さすぎるもの（エラーのページなど）は使わない
+              if [ "$size" -gt 500000000 ]; then ok="$url"; break; fi
+              echo "::warning::$url のファイルが小さすぎます（$size バイト）"
+            else
+              echo "::warning::$url から取得できませんでした"
+            fi
+            rm -f japan.osm.pbf
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::日本全体の OpenStreetMap のデータを取得できませんでした（配布元につながらない）。公開済みの地図データはそのまま使われます"
+            exit 1
+          fi
+          echo "取得元: $ok"
           ls -lh japan.osm.pbf
 
       - name: Filter highways, rest areas, cameras, POIs
@@ -107,9 +129,10 @@ jobs:
           ./gradlew --no-daemon $TASKS \
             -Phwdb.manifestUrl=https://github.com/${{ github.repository }}/releases/download/hwdb-latest/hwdb-manifest.json \
             -Papp.id=$APP_ID -Papp.versionCode=$VERSION_CODE -Papp.privacyUrl="$PRIVACY_URL"
-          cp app/build/outputs/apk/release/app-release.apk out/HighwayMode-$TAG.apk
+          # ファイルの名前に版と版番号を入れる（build-app と同じ。前に作ったファイルと取り違えないように）
+          cp app/build/outputs/apk/release/app-release.apk "out/$OUT_NAME.apk"
           if [ "$SIGNED" = true ]; then
-            cp app/build/outputs/bundle/release/app-release.aab out/HighwayMode-$TAG.aab
+            cp app/build/outputs/bundle/release/app-release.aab "out/$OUT_NAME.aab"
           fi
           rm -f "$RUNNER_TEMP/upload.jks"
 
@@ -118,11 +141,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete "hwdb-$TAG" --yes --cleanup-tag 2>/dev/null || true
-          FILES="out/japan-highways.hwdb out/hwdb-manifest.json out/HighwayMode-$TAG.apk"
-          NOTE="HighwayMode-$TAG.apk はこのデータを同梱したアプリです（Android Auto では表示されません。スマホ単体用）。"
-          if [ -f "out/HighwayMode-$TAG.aab" ]; then
-            FILES="$FILES out/HighwayMode-$TAG.aab"
-            NOTE="$NOTE HighwayMode-$TAG.aab は Google Play Console の内部テストへ上げるためのファイルです（アプリ ID: $APP_ID）。"
+          FILES="out/japan-highways.hwdb out/hwdb-manifest.json out/$OUT_NAME.apk"
+          NOTE="$OUT_NAME.apk はこのデータを同梱したアプリ（版 $VERSION_NAME・版番号 $VERSION_CODE）です（スマホへ直接入れたときは Android Auto では表示されません）。"
+          if [ -f "out/$OUT_NAME.aab" ]; then
+            FILES="$FILES out/$OUT_NAME.aab"
+            NOTE="$NOTE $OUT_NAME.aab は Google Play Console のクローズド テスト・内部テスト・内部アプリ共有へ上げるためのファイルです（アプリ ID: $APP_ID）。"
           fi
           gh release create "hwdb-$TAG" $FILES \
             --title "地図データ $TAG" \
@@ -140,6 +163,6 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ env.APP_ID }}
-          releaseFiles: out/HighwayMode-${{ env.TAG }}.aab
+          releaseFiles: out/${{ env.OUT_NAME }}.aab
           tracks: internal
           status: completed

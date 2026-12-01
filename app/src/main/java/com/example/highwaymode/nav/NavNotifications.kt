@@ -285,8 +285,10 @@ object NavNotifications {
         val n = sbn.notification
         val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
         val parsed = NavText.parse(pieces)
-        // 実行中でない通知・Android Auto の通知は、距離と曲がる方向などの言葉の両方があるときだけ案内（お知らせ・宣伝の誤読を防ぐ）
-        val strict = !ongoing || sbn.packageName == AUTO_PKG
+        // 実行中でない通知・Android Auto の通知は、距離と曲がる方向などの言葉の両方があるときだけ案内（お知らせ・宣伝の誤読を防ぐ）。
+        // ただし、種類が「ナビ」の通知・Android Auto 用の案内の情報（car:）がある通知は、実行中でなくても案内の通知とみなす
+        val navLike = n.category == Notification.CATEGORY_NAVIGATION || pieces.any { it.first.startsWith("car:") }
+        val strict = sbn.packageName == AUTO_PKG || (!ongoing && !navLike)
         val verdict: String
         val isGuidance = when {
             parsed == null -> {

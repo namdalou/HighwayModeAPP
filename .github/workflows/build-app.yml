@@ -1,11 +1,15 @@
 # アプリだけを作り直す（地図データは作り直さず、公開済みの最新データを同梱する）。
 #  - Actions 画面の「build-app」→「Run workflow」で実行。数分で終わる。
 #  - 先に build-hwdb を一度成功させておくこと（hwdb-latest の目録から最新データを取ってくる）。
-#  - できたファイルは、この実行の「Artifacts」（HighwayMode-app）からダウンロードできる:
-#      HighwayMode.aab … Google Play Console の内部アプリ共有（v2.21 から。おすすめ）・内部テストへ上げるファイル（アップロード鍵を登録したときだけ）
-#      HighwayMode.apk … 内部アプリ共有へ上げてもよい（Google Play ストアから入るので Android Auto でも使える）。
-#                        スマホへ直接入れたときは Android Auto には表示されない
-#      mapping.txt     … 難読化（R8）の対応表。クラッシュの記録を元の名前に戻すときに使う（AAB の中にも入っている）
+#  - できたファイルは、この実行の「Artifacts」（HighwayMode-app-v<版>-<版番号>）からダウンロードできる。
+#    v2.23.1 から、ファイルの名前に版と版番号（versionCode）を入れる（前に作ったファイルと取り違えないように）:
+#      HighwayMode-v<版>-<版番号>.aab … Google Play Console のクローズド テスト・内部テスト・内部アプリ共有へ上げるファイル
+#                                      （アップロード鍵を登録したときだけ）。1 つのリリースには AAB を 1 つだけ（APK と一緒に上げない）
+#      HighwayMode-v<版>-<版番号>.apk … 内部アプリ共有へ上げてもよい（Google Play ストアから入るので Android Auto でも使える）。
+#                                      スマホへ直接入れたときは Android Auto には表示されない
+#      mapping-v<版>-<版番号>.txt     … 難読化（R8）の対応表。クラッシュの記録を元の名前に戻すときに使う（AAB の中にも入っている）
+#  - 版番号はビルドのたびに必ず増える（2026-01-01 からの経過分）。Google Play は同じ版番号のファイルを 2 回は受け付けないので、
+#    一度上げた AAB を別のトラックでも使うときは、上げ直さずに Play Console の「ライブラリから追加」で選ぶ。
 #  - 署名の鍵・アプリ ID・Play への自動公開の設定は build-data.yml の先頭の説明と同じ。
 name: build-app
 
@@ -76,16 +80,31 @@ jobs:
           if [ "$SIGNED" = true ]; then TASKS="$TASKS :app:bundleRelease"; fi
           ./gradlew --no-daemon $TASKS -Phwdb.manifestUrl="$MANIFEST_URL" -Papp.id=$APP_ID -Papp.versionCode=$VERSION_CODE -Papp.privacyUrl="$PRIVACY_URL"
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/HighwayMode.apk
-          if [ "$SIGNED" = true ]; then cp app/build/outputs/bundle/release/app-release.aab out/HighwayMode.aab; fi
+          cp app/build/outputs/apk/release/app-release.apk "out/$OUT_NAME.apk"
+          if [ "$SIGNED" = true ]; then cp app/build/outputs/bundle/release/app-release.aab "out/$OUT_NAME.aab"; fi
           # 難読化の対応表（クラッシュの記録を元の名前に戻すためのもの。AAB の中にも入っていて、Play Console は自動で使う）
-          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then cp app/build/outputs/mapping/release/mapping.txt out/mapping.txt; fi
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then cp app/build/outputs/mapping/release/mapping.txt "out/mapping-v$VERSION_NAME-$VERSION_CODE.txt"; fi
           rm -f "$RUNNER_TEMP/upload.jks"
           ls -lh out
 
+      # 実行結果のページに、版・版番号と上げ方を出す
+      - name: Summary
+        run: |
+          {
+            echo "## Spectrum ハイウェイ 版 $VERSION_NAME（版番号 $VERSION_CODE）"
+            echo ""
+            if [ "$SIGNED" = true ]; then
+              echo "- Google Play Console のクローズド テスト・内部テスト・内部アプリ共有へ上げるファイル: **\`$OUT_NAME.aab\`**（1 つのリリースには AAB を 1 つだけ。APK と一緒に上げない）"
+            else
+              echo "- アップロード鍵が未登録のため、AAB は作っていません（APK はデバッグ鍵）"
+            fi
+            echo "- 版番号はビルドのたびに増えます。Google Play は同じ版番号のファイルを 2 回は受け付けません（「すでに使用されています」と出たら、そのファイルは前に上げたもの）。一度上げた AAB を別のトラックでも使うときは、Play Console の「ライブラリから追加」で選んでください"
+            echo "- アプリ ID: \`$APP_ID\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: HighwayMode-app
+          name: HighwayMode-app-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
           path: out/
           retention-days: 30
 
@@ -95,6 +114,6 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ env.APP_ID }}
-          releaseFiles: out/HighwayMode.aab
+          releaseFiles: out/${{ env.OUT_NAME }}.aab
           tracks: internal
           status: completed
