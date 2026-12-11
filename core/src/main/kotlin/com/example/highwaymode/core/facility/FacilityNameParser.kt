@@ -25,6 +25,8 @@ object FacilityNameParser {
         "スマートインター" to FacilityType.SIC,
         "スマートIC" to FacilityType.SIC,
         "SIC" to FacilityType.SIC,
+        // 「大井川焼津藤枝スマート」: IC の付かないスマート IC（v2.24）
+        "スマート" to FacilityType.SIC,
         "インターチェンジ" to FacilityType.IC,
         "インター" to FacilityType.IC,
         "IC" to FacilityType.IC,
@@ -161,5 +163,99 @@ object FacilityNameParser {
         s = s.trim().trimEnd('・', '-', '_').trim()
         if (type == FacilityType.SIC) etc = true
         return Parsed(s, type, etc, direction, oasis, entryOnly, entryWord)
+    }
+
+    // ------------------------------------------------------------------ 複合名（v2.24）
+
+    /** 複合名の区切り（「浜松SA、スマートIC」「刈谷PA/スマートIC」「伊賀SA;道の駅いが」） */
+    private val SPLIT = Regex("[、,/;]")
+
+    /** 種別だけの部分（「増穂IC・PA」の「PA」「浜松SA、スマートIC」の「スマートIC」）の種別 */
+    private fun bareType(s: String): FacilityType? {
+        val u = s.trim().uppercase()
+        if (u.isEmpty()) return null
+        for ((suffix, t) in SUFFIXES) if (u == suffix.uppercase()) return t
+        return null
+    }
+
+    /**
+     * 1 つの名前に複数の施設が書かれているもの（「浜松SA、スマートIC」「増穂IC・PA（上り）」「伊賀SA (下り);道の駅いが」
+     * 「谷稲葉IC・谷稲葉うぐいすPA」）を部分ごとに分ける（v2.24）。種別だけの部分は隣の部分の名前を受け継ぐ。
+     * 括弧の中の向き・ETC 専用は全部の部分に付ける。区切りの無い名前は [parse] と同じ 1 つだけ。
+     * 中黒（・）は、どの部分にも種別があるときだけ区切りとみなす（「道の駅「筆柿の里・幸田」」は分けない）。
+     */
+    fun parseParts(raw: String?): List<Parsed> {
+        if (raw.isNullOrBlank()) return listOf(parse(raw))
+        val half = NameNorm.toHalfWidth(raw)
+        var direction: String? = null
+        var etc = false
+        // 括弧の中（「（下り；双葉方面）」）は区切らない
+        val outer = PAREN.replace(half) { m ->
+            val inner = m.groupValues[1]
+            if (inner.contains("ETC", ignoreCase = true)) etc = true
+            if (direction == null && DIRECTION_WORDS.any { inner.contains(it) }) direction = inner.trim()
+            " "
+        }
+        var pieces = outer.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
+        if (pieces.size <= 1) {
+            val dots = outer.split('・').map { it.trim() }.filter { it.isNotEmpty() }
+            pieces = if (dots.size >= 2 && dots.all { bareType(it) != null || parse(it).type != null }) dots else emptyList()
+        }
+        if (pieces.size <= 1) return listOf(parse(raw))
+        val parsed = pieces.map { piece ->
+            // 種別だけの部分（「スマートIC」は「スマート」という名前の IC ではない）
+            val bt = bareType(piece)
+            if (bt != null) null to bt else parse(piece) to null
+        }
+        val out = ArrayList<Parsed>(pieces.size)
+        for (i in parsed.indices) {
+            val (p, bt) = parsed[i]
+            val q: Parsed = if (p != null) {
+                p
+            } else {
+                // 種別だけ: 前（無ければ後ろ）の名前を受け継ぐ
+                val base = (i - 1 downTo 0).firstNotNullOfOrNull { parsed[it].first?.base?.takeIf { b -> b.isNotEmpty() } }
+                    ?: (i + 1 until parsed.size).firstNotNullOfOrNull { parsed[it].first?.base?.takeIf { b -> b.isNotEmpty() } }
+                    ?: continue
+                Parsed(base, bt, bt == FacilityType.SIC, null, false)
+            }
+            if (q.base.isEmpty()) continue
+            out.add(
+                Parsed(
+                    q.base, q.type, q.etcOnly || etc || q.type == FacilityType.SIC, q.direction ?: direction, q.highwayOasis,
+                    q.entryWordOnly, q.entryWord
+                )
+            )
+        }
+        return out.ifEmpty { listOf(parse(raw)) }
+    }
+
+    /** 複合名の部分のうち、出口（IC・スマート IC）。行き先の名前だけの「○○出口」は後回し */
+    fun exitPart(parts: List<Parsed>): Parsed? =
+        parts.firstOrNull { (it.type == FacilityType.IC || it.type == FacilityType.SIC) && !it.entryWordOnly && it.base.isNotEmpty() }
+            ?: parts.firstOrNull { (it.type == FacilityType.IC || it.type == FacilityType.SIC) && it.base.isNotEmpty() }
+
+    fun jctPart(parts: List<Parsed>): Parsed? = parts.firstOrNull { it.type == FacilityType.JCT && it.base.isNotEmpty() }
+
+    /** 複合名の部分のうち、休憩施設。道の駅でない SA・PA を優先（「富楽里PA;道の駅富楽里とみやま」は富楽里PA） */
+    fun restPart(parts: List<Parsed>): Parsed? =
+        parts.firstOrNull {
+            (it.type == FacilityType.SA || it.type == FacilityType.PA || it.highwayOasis) && it.base.isNotEmpty() && !it.base.startsWith("道の駅")
+        } ?: parts.firstOrNull { it.base.startsWith("道の駅") }
+
+    /**
+     * 休憩施設の名前の比べ方（v2.24）。「牧の原」「牧之原」、「関ヶ原」「関ケ原」のような書き方の違いをそろえる。
+     */
+    fun restKey(base: String): String {
+        val sb = StringBuilder(base.length)
+        for (c in NameNorm.toHalfWidth(base)) {
+            when (c) {
+                ' ', '　', '・' -> {}
+                '之', 'ノ' -> sb.append('の')
+                'ヶ', 'ケ', 'ヵ', 'が', 'ガ' -> sb.append('ケ')
+                else -> sb.append(c.uppercaseChar())
+            }
+        }
+        return sb.toString()
     }
 }

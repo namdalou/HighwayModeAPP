@@ -15,7 +15,15 @@ class GpsFix(
     val speedAccMs: Double?,
     /** 進行方位 [deg]（無ければ null） */
     val bearingDeg: Double?,
-    val bearingAccDeg: Double?
+    val bearingAccDeg: Double?,
+    /**
+     * 端末が測位を受け取った時刻 [ns]（elapsedRealtimeNanos。v2.24）。
+     * [timeNanos] は受信機が測った時刻で、受け取るまでに 0.1〜1.5 秒ほど遅れる端末がある。
+     * GPS が途切れたかどうかは、この受け取った時刻で判断する
+     */
+    val receivedNanos: Long = timeNanos,
+    /** 車の GPS（Android Auto）の測位（v2.24） */
+    val fromVehicle: Boolean = false
 )
 
 /** 融合済みの方位観測（マップマッチング用） */

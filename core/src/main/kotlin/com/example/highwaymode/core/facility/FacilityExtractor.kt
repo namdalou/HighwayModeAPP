@@ -11,7 +11,9 @@ import com.example.highwaymode.core.osm.OsmArea
 import com.example.highwaymode.core.osm.OsmDataSet
 import com.example.highwaymode.core.osm.OsmNode
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * OSM データから IC / JCT / SA / PA / スマート IC / 本線料金所 / オービスを抽出し、
@@ -20,11 +22,15 @@ import kotlin.math.min
  * 主な判定:
  *  - motorway_junction（出口分岐点）はその車線（片方向エッジ）上にのみ存在するため、進行方向別に正しく付く。
  *  - 名称にサフィックスが無い場合は、出口ランプを辿って「別路線に合流→JCT」「SA/PA 区域に入る→SA/PA」
- *    「高速道路網の外へ出る→IC」と推定する。名称が無い分岐は、反対車線の同じ IC 名・案内方面・ランプ名で補う。
+ *    「高速道路網の外へ出る→IC」と推定する。同じ本線へ戻るだけのランプ（SA・PA の出入口、並行する車線）は
+ *    JCT とみなさない（v2.24）。名称が無い分岐は、反対車線などの同じ種類の分岐の名前・案内方面・ランプ名で補う。
  *  - motorway_junction が登録されていない出口（片方向だけ登録されている IC 等）も、
  *    本線からランプが分かれる地点を「推定出口」として拾う。
- *  - SA/PA 区域は (1) 進行方向の左側にある (2) 区域が本線にかかっている (3) その車線から分かれるランプが区域に入る
- *    のいずれかで、その方向の施設とする（集約型 SA も両方向に出る）。
+ *  - 区域（highway=services / rest_area）は、名前で SA・PA / 道の駅 / そのほか / 名前なし に分ける（v2.24）。
+ *    SA・PA は (1) その車線から分かれるランプが区域に入る (2) 区域が本線のすぐ左側にある (3) 区域が本線にかかっている
+ *    のどれかで、その方向の施設とする（集約型 SA も両方向に出る）。道の駅・そのほかの区域は、ランプがその区域で終わる
+ *    （本線から直接入れる）ときと、バイパス（一般道）のすぐ左側にあるときだけ。名前の無い区域・SA の中の店などは、
+ *    近くの SA・PA の一部として扱い、別の施設としては出さない。
  *  - ETC 専用: スマート IC、名称の「ETC専用」、出口ランプ上の料金所の payment:cash=no 等。
  *  - オービス: 道路上のノードはその車線（direction=forward/backward も考慮）、道路外はその左側の車線に付ける。
  */
@@ -43,25 +49,81 @@ object FacilityExtractor {
         /** IC の地点が出口か入口かを、この距離以内の分岐・合流で決める（v2.17） */
         val rampNearDist: Double = 60.0,
         /** 入口側の地点と同じ IC の出口を、同じ車線の前後この距離まで探す（v2.17。前方経路の重複の判定と同じ 3km） */
-        val entrancePairDist: Double = 3000.0
+        val entrancePairDist: Double = 3000.0,
+        /** 名前の無い区域・SA の中の店などを、この距離以内の SA・PA の一部とみなす（v2.24） */
+        val aliasDist: Double = 600.0,
+        /** ランプが同じ本線へ戻るかを、分岐から本線を前へこの距離までたどって調べる（v2.24） */
+        val rejoinSearchDist: Double = 4500.0
     )
 
     private class Occ(val edge: Int, val index: Int)
 
+    /** 区域の種類（v2.24） */
+    private enum class AreaKind {
+        /** 名前が「○○SA」「○○PA」「○○ハイウェイオアシス」 */
+        SAPA,
+        /** 名前が「道の駅○○」 */
+        MICHI,
+        /** そのほかの名前（「亀山トラックステーション」「コインパーキング」など） */
+        OTHER,
+        /** 名前なし */
+        UNNAMED
+    }
+
+    private const val TOUCH_NEAR = 1
+    private const val TOUCH_PASS = 2
+    private const val TOUCH_ENTER = 3
+
+    private class AreaInfo(val area: OsmArea, val kind: AreaKind, val facility: Facility) {
+        /** 中心から外周までの最大距離（上限 450m）と、上限なしの値 */
+        val extent: Double = areaExtent(area)
+        val radius: Double = areaRadius(area)
+        val nameKey: String = FacilityNameParser.restKey(facility.baseName)
+        /** 近くの SA・PA の一部（名前の無い駐車場・SA の中の店など）。その SA・PA として扱う */
+        var aliasOf: AreaInfo? = null
+        /** 名前の無い区域を、近くの分岐の SA・PA（区域に名前の無いもの）として扱う */
+        var aliasFacility: Facility? = null
+        /** 道路に付いた */
+        var anchored = false
+        /** 分岐（「○○SA」）の施設と結び付いた */
+        var linked = false
+        /** 近くのほかの区域（ランプの行き止まりがどちらの区域のものかを決めるのに使う） */
+        var neighbors: List<AreaInfo> = emptyList()
+
+        /** 出口の行き先・施設として使う区域（別名なら元の SA・PA。名前の無い区域は null） */
+        fun resolved(): AreaInfo? = aliasOf ?: if (kind == AreaKind.UNNAMED) null else this
+
+        /** 片方の車線だけの施設（名前に「上り」「下り」などが付く・同じ名前の区域が反対側にもある） */
+        fun oneSided(): Boolean =
+            facility.directionNote != null || neighbors.any { it !== this && it.kind == kind && it.nameKey == nameKey }
+    }
+
     private class ExitInfo(
         val type: FacilityType?,
-        val area: OsmArea?,
+        val area: AreaInfo?,
         val etcOnly: Boolean,
         val etcReason: String?,
         val destination: String?,
         val otherRoadName: String?,
         val linkName: String?,
         /** ランプの先の道路が高速道路・有料道路・自動車専用道路（JCT とみなせる） */
-        val otherRoadHighway: Boolean = false
+        val otherRoadHighway: Boolean = false,
+        /** ランプが同じ本線の先へ戻る（SA・PA の出入口、並行する車線。v2.24） */
+        val rejoins: Boolean = false
     )
 
-    /** 名称つき分岐。type が null は「豊川為当」のように種別の付かない名前（バイパスに多い） */
-    private class NamedJunction(val lat: Double, val lon: Double, val base: String, val type: FacilityType?)
+    /**
+     * 名称つき分岐。type が null は「豊川為当」のように種別の付かない名前（バイパスに多い）。
+     * bearing・mainAttr は、その分岐のある本線の向きと道路（v2.24: 名前を借りるときに、反対車線か同じ車線かを見分ける）
+     */
+    private class NamedJunction(
+        val lat: Double,
+        val lon: Double,
+        val base: String,
+        val type: FacilityType?,
+        val bearing: Double?,
+        val mainAttr: RoadAttr?
+    )
 
     /** 名称の無い分岐に付ける名前 */
     private class Fallback(val base: String, val type: FacilityType?, val destination: Boolean)
@@ -100,70 +162,79 @@ object FacilityExtractor {
             }
         }
 
-        // ---- SA/PA 施設オブジェクトと設備（POI）
-        val areas = data.restAreas.values.toList()
-        val areaFacility = HashMap<String, Facility>()
-        for (a in areas) {
-            val raw = nameOf(a.tags)
-            val p = FacilityNameParser.parse(raw)
-            val type = when (p.type) {
-                FacilityType.SA, FacilityType.PA -> p.type
-                else -> if (a.tags["highway"] == "services") FacilityType.SA else FacilityType.PA
-            }
-            val f = Facility(
-                id = "a" + a.key, type = type,
-                baseName = p.base.ifEmpty { "名称不明" }, rawName = raw ?: "",
-                lat = a.centerLat, lon = a.centerLon,
-                etcOnly = false, etcReason = null, exitRef = null, destination = null
-            )
-            f.directionNote = p.direction
-            f.amenities.add(Amenity.TOILET) // 日本の SA/PA は全てトイレあり
-            areaFacility[a.key] = f
-        }
-        assignPois(data, areas, areaFacility, params)
+        // ---- SA/PA・道の駅などの区域（v2.24: 名前で種類を分け、名前の無い区域・SA の中の店は近くの SA・PA の一部に）
+        val areaInfos = classifyAreas(data.restAreas.values)
+        val infoByKey = areaInfos.associateBy { it.area.key }
+        linkNeighbors(areaInfos)
+        assignPois(data, areaInfos, params)
+        linkAliases(areaInfos, params)
 
         // 名前の末尾が「入口」「出口」の分岐（v2.17: 入口側の地点の見分けに使う）
         val entranceNamed = HashSet<String>()
         val exitNamed = HashSet<String>()
 
-        // 名称つき分岐の一覧（名称の無い分岐・推定出口の名前探しに使う）
+        // 名称つき分岐の一覧（名称の無い分岐・推定出口の名前探しに使う）と、IC・JCT の名前の付いた頂点
         val named = ArrayList<NamedJunction>()
+        val namedExitVertices = HashSet<Int>()
         for (n in data.junctions.values) {
-            val p = FacilityNameParser.parse(nameOf(n.tags))
-            if (p.base.isEmpty() || p.type == FacilityType.TB || p.base in GENERIC) continue
-            // 種別の付かない名前（「○○出口」なども）は、道路名・方面（「国道1号」等）でなければ IC 名として使う
-            if ((p.type == null || p.entryWordOnly) && looksLikeRoad(p.base)) continue
-            named.add(NamedJunction(n.lat, n.lon, p.base, p.type))
+            val parts = FacilityNameParser.parseParts(nameOf(n.tags))
+            val dir = mainDirectionAt(graph, occ[n.id])
+            for (p in parts) {
+                if (p.base.isEmpty() || p.type == FacilityType.TB || p.base in GENERIC) continue
+                // 種別の付かない名前（「○○出口」なども）は、道路名・方面（「国道1号」等）でなければ IC 名として使う
+                if ((p.type == null || p.entryWordOnly) && looksLikeRoad(p.base)) continue
+                named.add(NamedJunction(n.lat, n.lon, p.base, p.type, dir?.first, dir?.second))
+            }
+            if (parts.any { it.type != null && !it.type.isRestArea }) graph.vertexByNode[n.id]?.let { namedExitVertices.add(it) }
         }
 
         // ---- 出口分岐（IC/JCT/SA・PA出口/SIC）
         val mergedArea = HashMap<String, MutableList<Facility>>()
+        val restJunctions = ArrayList<Facility>()
         for ((nodeId, node) in data.junctions) {
             val occs = occ[nodeId] ?: continue
             val spots = occs.filter { isAnchorSpot(graph, it) }
             if (spots.isEmpty()) continue
             val raw = nameOf(node.tags)
-            val parsed = FacilityNameParser.parse(raw)
+            val parts = FacilityNameParser.parseParts(raw)
             // 本線側のエッジを基準にする（ランプ側を基準にすると別路線判定が狂う）
             val mainSpot = spots.firstOrNull { !graph.edges[it.edge].attr.isLink } ?: spots.first()
             val mainEdge = graph.edges[mainSpot.edge]
+            val mainBearing = mainEdge.bearingAt(mainEdge.cum[mainSpot.index])
             val vIdx = graph.vertexByNode[nodeId]
-            val exit = if (vIdx != null) analyzeExit(graph, vIdx, mainEdge.attr, data, areas, params) else null
+            val exit = if (vIdx != null) analyzeExit(graph, vIdx, mainEdge.attr, mainBearing, data, areaInfos, params) else null
 
-            var type = parsed.type ?: exit?.type ?: FacilityType.IC
+            // 複合名（「浜松SA、スマートIC」「増穂IC・PA」「○○IC・JCT」）: 出口を主にし、SA・PA は別に並べる（v2.24）
+            val exitP = FacilityNameParser.exitPart(parts)
+            val jctP = FacilityNameParser.jctPart(parts)
+            val restP = FacilityNameParser.restPart(parts)
+            val parsed = when {
+                parts.size == 1 -> parts[0]
+                exitP != null && jctP != null -> if (exit?.type == FacilityType.JCT) jctP else exitP
+                exitP != null -> exitP
+                jctP != null -> jctP
+                restP != null -> restP
+                else -> parts[0]
+            }
+            val extraRest = restP?.takeIf { parts.size > 1 && it !== parsed && (it.type == FacilityType.SA || it.type == FacilityType.PA) }
+            val hasName = parsed.base.isNotEmpty() && parsed.base !in GENERIC
+
+            var type: FacilityType = parsed.type ?: exit?.type ?: when {
+                hasName -> FacilityType.IC
+                // 名前の無い分岐で、ランプが同じ本線へ戻るだけ・近くに SA・PA がある → その SA・PA の出入口（区域の側で出す。v2.24）
+                exit?.rejoins == true && sapaNear(areaInfos, node.lat, node.lon, 1000.0) -> null
+                else -> FacilityType.IC
+            } ?: continue
             if (type == FacilityType.TB) type = FacilityType.IC
             // 一般道のバイパスで、種別の付かない名前の分岐が別の一般道へ出る → JCT ではなく IC（「豊川為当」「幸田芦谷」）
             if (parsed.type == null && type == FacilityType.JCT && mainEdge.attr.generalRoad && exit?.otherRoadHighway != true) type = FacilityType.IC
             val linkedArea = if (type.isRestArea || parsed.type == null) exit?.area else null
-            if (parsed.type == null && linkedArea != null) {
-                type = areaFacility[linkedArea.key]?.type ?: type
-            }
+            if (parsed.type == null && linkedArea != null) type = linkedArea.facility.type
             var base = parsed.base
             var inferredByName = false
             var nameIsDestination = false
-            if (base.isEmpty() || base in GENERIC) {
-                val fb = fallbackName(node.tags, node.lat, node.lon, exit, linkedArea, areaFacility, named, type)
-                if (fb == null) continue
+            if (!hasName) {
+                val fb = fallbackName(node.tags, node.lat, node.lon, exit, linkedArea, named, type, mainEdge.attr, mainBearing) ?: continue
                 base = fb.base
                 if (parsed.type == null && fb.type != null) type = fb.type
                 inferredByName = true
@@ -191,6 +262,7 @@ object FacilityExtractor {
             f.directionNote = parsed.direction
             f.typeInferred = parsed.type == null || inferredByName
             f.nameIsDestination = nameIsDestination
+            if (linkedArea != null && base == linkedArea.facility.baseName) f.plainName = linkedArea.facility.plainName
             when (parsed.entryWord) {
                 "入口" -> entranceNamed.add(f.id)
                 "出口" -> exitNamed.add(f.id)
@@ -198,19 +270,29 @@ object FacilityExtractor {
             if (type == FacilityType.JCT && f.destination == null) f.destination = exit?.otherRoadName
 
             if (type.isRestArea) {
-                val area = linkedArea ?: findAreaByName(areas, areaFacility, base, node.lat, node.lon)
-                if (area != null) {
-                    areaFacility[area.key]?.let { f.mergeFrom(it) }
-                    mergedArea.getOrPut(area.key) { ArrayList() }.add(f)
-                } else {
-                    f.amenities.add(Amenity.TOILET)
-                }
+                linkRestJunction(f, linkedArea ?: findAreaByName(areaInfos, base, node.lat, node.lon), mergedArea)
+                restJunctions.add(f)
             }
-            for (s in spots) perEdge[s.edge].add(FacilityAnchor(f, s.edge, graph.edges[s.edge].cum[s.index]))
+            // SA・PA は、対面通行の道路で反対向きの車線（ランプが U ターンの向き）には付けない（v2.24）
+            val restSpots = spots.filter { !wrongSideSpot(graph, it) }.ifEmpty { spots }
+            for (s in if (type.isRestArea) restSpots else spots) perEdge[s.edge].add(FacilityAnchor(f, s.edge, graph.edges[s.edge].cum[s.index]))
+
+            // 「浜松SA、スマートIC」「増穂IC・PA」: 出口と同じ地点に SA・PA も並べる
+            if (extraRest != null && !type.isRestArea) {
+                val rt = extraRest.type ?: FacilityType.PA
+                val g = Facility(
+                    id = "j${nodeId}r", type = rt, baseName = extraRest.base, rawName = raw ?: "",
+                    lat = node.lat, lon = node.lon, etcOnly = false, etcReason = null, exitRef = null, destination = null
+                )
+                g.directionNote = extraRest.direction
+                linkRestJunction(g, findAreaByName(areaInfos, extraRest.base, node.lat, node.lon), mergedArea)
+                restJunctions.add(g)
+                for (s in restSpots) perEdge[s.edge].add(FacilityAnchor(g, s.edge, graph.edges[s.edge].cum[s.index]))
+            }
         }
 
         // ---- 出口分岐ノードが登録されていないランプ分岐を「推定出口」として追加
-        addInferredExits(graph, data, areas, areaFacility, named, perEdge, params)
+        addInferredExits(graph, data, areaInfos, named, perEdge, params)
 
         // ---- IC の入口側（ランプが合流する地点）に付いた同じ IC の名前を整理する（v2.17）
         resolveEntrances(graph, perEdge, entranceNamed, exitNamed, params)
@@ -218,16 +300,18 @@ object FacilityExtractor {
         // ---- 片方向にしか出口の無い IC を、反対車線にも「出口なし」として並べる
         addNoExitCounterparts(graph, perEdge)
 
-        // ---- SA/PA 区域
-        for (a in areas) {
-            val f = areaFacility[a.key] ?: continue
-            anchorRestArea(graph, a, f, perEdge, params)
+        // ---- SA/PA・道の駅などの区域
+        for (info in areaInfos) {
+            if (info.aliasOf != null || info.kind == AreaKind.UNNAMED) continue
+            info.anchored = anchorRestArea(graph, info, perEdge, params, namedExitVertices)
         }
         // 出口分岐で SA/PA と結び付いた場合、区域側にも設備情報を反映
         for ((key, list) in mergedArea) {
-            val af = areaFacility[key] ?: continue
+            val af = infoByKey[key]?.facility ?: continue
             for (jf in list) af.mergeFrom(jf)
         }
+        // 名前の無い区域で、近くに SA・PA が無いもの: 近くの分岐の SA・PA（区域に名前の無いもの）の一部とみなす
+        linkUnnamedToJunctions(areaInfos, restJunctions, params)
 
         // ---- 本線料金所
         for ((nodeId, node) in data.tollBooths) {
@@ -251,12 +335,33 @@ object FacilityExtractor {
         }
 
         graph.anchors = Array(graph.edges.size) { i -> perEdge[i].sortedBy { it.offset } }
-        graph.restAreas = areas.map { a ->
-            RestAreaRef(
-                a.centerLat, a.centerLon, maxOf(areaExtent(a), 150.0) + 80.0,
-                FacilityRefName(areaFacility[a.key]?.displayName ?: "SA/PA")
-            )
+        graph.restAreas = restAreaRefs(areaInfos)
+    }
+
+    /** dist 以内に SA・PA の区域があるか */
+    private fun sapaNear(infos: List<AreaInfo>, lat: Double, lon: Double, dist: Double): Boolean =
+        infos.any {
+            it.kind == AreaKind.SAPA && abs(it.area.centerLat - lat) < 0.02 && abs(it.area.centerLon - lon) < 0.025 &&
+                Geo.distance(lat, lon, it.area.centerLat, it.area.centerLon) < dist + it.radius
         }
+
+    /** 分岐の SA・PA の施設を区域と結び付ける（設備を引き継ぐ） */
+    private fun linkRestJunction(f: Facility, area: AreaInfo?, mergedArea: MutableMap<String, MutableList<Facility>>) {
+        if (area != null) {
+            f.mergeFrom(area.facility)
+            if (area.facility.type == f.type && area.facility.baseName == f.baseName) f.plainName = area.facility.plainName
+            area.linked = true
+            mergedArea.getOrPut(area.area.key) { ArrayList() }.add(f)
+        } else {
+            f.amenities.add(Amenity.TOILET)
+        }
+    }
+
+    /** 分岐ノードのある本線の向きと道路（本線に無ければ null） */
+    private fun mainDirectionAt(graph: RoadGraph, occs: List<Occ>?): Pair<Double, RoadAttr>? {
+        val o = occs?.firstOrNull { !graph.edges[it.edge].attr.isLink && isAnchorSpot(graph, it) } ?: return null
+        val e = graph.edges[o.edge]
+        return e.bearingAt(e.cum[o.index]) to e.attr
     }
 
     // ------------------------------------------------------------------ IC の入口側（v2.17）
@@ -462,8 +567,7 @@ object FacilityExtractor {
     private fun addInferredExits(
         graph: RoadGraph,
         data: OsmDataSet,
-        areas: List<OsmArea>,
-        areaFacility: Map<String, Facility>,
+        areas: List<AreaInfo>,
         named: List<NamedJunction>,
         perEdge: Array<MutableList<FacilityAnchor>>,
         params: Params
@@ -473,9 +577,11 @@ object FacilityExtractor {
             if (outs.size < 2) continue
             val ins = graph.inEdges(v).map { graph.edges[it] }.filter { !it.attr.isLink }
             if (ins.isEmpty()) continue
-            val mainIn = ins.first()
+            // 対面通行の高速道路では、ランプが左へ出ていく向き（U ターンの向きでない方）の車線の出口（v2.24）
+            val linkOuts = outs.map { graph.edges[it] }.filter { it.attr.isLink }
+            val mainIn = ins.firstOrNull { m -> m.attr.generalRoad || linkOuts.any { !uTurnRamp(it, m.endBearing) } } ?: ins.first()
             val outEdges = outs.map { graph.edges[it] }.filter { it.twin != mainIn.id && !(it.wayId == mainIn.wayId && it.forwardOnWay != mainIn.forwardOnWay) }
-            val links = outEdges.filter { it.attr.isLink }
+            val links = outEdges.filter { it.attr.isLink && (mainIn.attr.generalRoad || !mainIn.attr.bidirectional || !uTurnRamp(it, mainIn.endBearing)) }
             val mains = outEdges.filter { !it.attr.isLink }
             if (mains.isEmpty()) continue
             // 本線同士の分岐（別路線へ）もランプ扱いで判定する
@@ -486,17 +592,18 @@ object FacilityExtractor {
             if (hasExitNear(graph, perEdge, mainIn, continuation, params.inferredMergeDist)) continue
 
             val vert = graph.vertices[v]
-            val exit = analyzeExit(graph, v, mainIn.attr, data, areas, params)
+            val exit = analyzeExit(graph, v, mainIn.attr, mainIn.endBearing, data, areas, params)
             val area = exit.area
             val f: Facility = if (area != null) {
-                areaFacility[area.key] ?: continue
+                area.facility
             } else {
+                // 同じ本線へ戻るだけのランプ（SA・PA の出入口・並行する車線。v2.24）は type が null → 出口にしない
                 var type = exit.type ?: if (branchMains.isNotEmpty()) FacilityType.JCT else continue
                 // 一般道どうしをランプでつなぐ分岐は IC 扱い（JCT は高速道路・有料道路への分岐だけ）
                 if (type == FacilityType.JCT && mainIn.attr.generalRoad && !exit.otherRoadHighway &&
                     branchMains.none { !it.attr.generalRoad }
                 ) type = FacilityType.IC
-                val fb = fallbackName(emptyMap(), vert.lat, vert.lon, exit, null, areaFacility, named, type) ?: continue
+                val fb = fallbackName(emptyMap(), vert.lat, vert.lon, exit, null, named, type, mainIn.attr, mainIn.endBearing) ?: continue
                 Facility(
                     id = "x${vert.nodeId}", type = fb.type ?: type, baseName = fb.base, rawName = "",
                     lat = vert.lat, lon = vert.lon, etcOnly = exit.etcOnly || fb.type == FacilityType.SIC,
@@ -538,40 +645,45 @@ object FacilityExtractor {
     /**
      * 名称の無い出口の名前を補う。見つからなければ null。
      *  1. SA/PA 区域に入るランプ → その SA/PA
-     *  2. 2.5km 以内の名称つき分岐（反対車線の同じ IC。「豊川為当」のような種別の無い名前も使う）
+     *  2. 近くの名称つき分岐で、種類の合うもの（v2.24: IC は IC・スマート IC・種別の無い名前、JCT は JCT、
+     *     SA・PA は SA・PA だけ）。同じ道路の反対車線は 1.5km、同じ向きの車線は 1km、それ以外は 400m まで
+     *     （v2.23 までは IC が近くの JCT の名前と種別をそのまま借り、JCT の近くに同じ名前が並んだ）
      *  3. exit_to / ランプの名前 / 案内方面 / 合流先の道路名 →「○○方面」と表示
+     * 名前の手がかりの無い出口（v2.23 までの「出口」）は出さない。
      */
     private fun fallbackName(
         tags: Map<String, String>,
         lat: Double,
         lon: Double,
         exit: ExitInfo?,
-        linkedArea: OsmArea?,
-        areaFacility: Map<String, Facility>,
+        linkedArea: AreaInfo?,
         named: List<NamedJunction>,
-        type: FacilityType
+        type: FacilityType,
+        mainAttr: RoadAttr?,
+        bearing: Double?
     ): Fallback? {
         if (linkedArea != null) {
-            val af = areaFacility[linkedArea.key]
-            if (af != null) return Fallback(af.baseName, af.type, false)
+            val af = linkedArea.facility
+            return Fallback(af.baseName, af.type, false)
         }
-        // 反対車線などにある同じ IC/JCT の名前（2.5km 以内で最も近いもの）
         var best: NamedJunction? = null
-        var bestD = 2500.0
+        var bestD = Double.MAX_VALUE
         for (n in named) {
             if (abs(n.lat - lat) > 0.03 || abs(n.lon - lon) > 0.04) continue
             val nt = n.type
-            if (nt != null && nt.isRestArea && !type.isRestArea) continue
-            if (nt == null && type.isRestArea) continue
-            val d = Geo.distance(lat, lon, n.lat, n.lon)
-            if (d < bestD) {
-                bestD = d
-                best = n
+            val typeOk = when {
+                type.isRestArea -> nt != null && nt.isRestArea
+                type == FacilityType.JCT -> nt == FacilityType.JCT
+                else -> nt == null || nt.isExit
             }
+            if (!typeOk) continue
+            val limit = borrowLimit(n, mainAttr, bearing)
+            val d = Geo.distance(lat, lon, n.lat, n.lon)
+            if (d > limit || d >= bestD) continue
+            bestD = d
+            best = n
         }
-        if (best != null && (best.type == null || best.type == type || type == FacilityType.IC || best.type == FacilityType.SIC)) {
-            return Fallback(best.base, best.type, false)
-        }
+        if (best != null) return Fallback(best.base, best.type, false)
         val exitTo = tags["exit_to"]
         if (!exitTo.isNullOrBlank()) return Fallback(exitTo.split(';').first().trim(), null, true)
         val ln = exit?.linkName
@@ -585,99 +697,483 @@ object FacilityExtractor {
         val dest = exit?.destination
         if (!dest.isNullOrBlank()) return Fallback(dest.split('・').first(), null, true)
         if (type == FacilityType.JCT && !exit?.otherRoadName.isNullOrBlank()) return Fallback(exit!!.otherRoadName!!, FacilityType.JCT, true)
-        if (best != null) return Fallback(best.base, best.type, false)
         if (!exit?.otherRoadName.isNullOrBlank()) return Fallback(exit!!.otherRoadName!!, null, true)
         val ref = tags["ref"]
         if (!ref.isNullOrBlank()) return Fallback("出口$ref", FacilityType.IC, false)
-        // 一般道へ出る出口は名称不明でも表示する
-        if (type == FacilityType.IC && exit?.type == FacilityType.IC) return Fallback("出口", FacilityType.IC, false)
         return null
     }
 
-    // ------------------------------------------------------------------ SA/PA
+    /**
+     * 名前を借りてよい距離。同じ道路（路線番号・名前）の反対車線なら 1.5km（反対側の同じ IC）、
+     * 同じ向きの車線なら 1km（同じ IC の別のランプ）。向きの分からないもの・別の道路は 400m。
+     * （1.5km より遠いと、隣の別の出口に同じ IC の名前が付くことがあった。升形IC など）
+     */
+    private fun borrowLimit(n: NamedJunction, mainAttr: RoadAttr?, bearing: Double?): Double {
+        val nb = n.bearing
+        val na = n.mainAttr
+        return when {
+            nb == null || na == null || bearing == null || mainAttr == null -> 400.0
+            !sameRoute(na, mainAttr) -> 400.0
+            abs(Geo.diffDeg(nb, bearing)) > 120.0 -> 1500.0
+            abs(Geo.diffDeg(nb, bearing)) < 60.0 -> 1000.0
+            else -> 400.0
+        }
+    }
 
+    // ------------------------------------------------------------------ SA/PA・道の駅などの区域（v2.24 で作り直し）
+
+    /** 区域を名前で SA・PA / 道の駅 / そのほか / 名前なし に分け、施設を作る */
+    private fun classifyAreas(areas: Collection<OsmArea>): List<AreaInfo> {
+        val out = ArrayList<AreaInfo>(areas.size)
+        for (a in areas) {
+            val raw = nameOf(a.tags)
+            val parts = FacilityNameParser.parseParts(raw)
+            val rest = FacilityNameParser.restPart(parts)
+            val first = parts.firstOrNull { it.base.isNotEmpty() && it.base !in GENERIC }
+            val tagType = if (a.tags["highway"] == "services") FacilityType.SA else FacilityType.PA
+            val kind: AreaKind
+            val type: FacilityType
+            val base: String
+            val direction: String?
+            when {
+                rest != null && !rest.base.startsWith("道の駅") -> {
+                    kind = AreaKind.SAPA
+                    type = rest.type?.takeIf { it.isRestArea } ?: tagType
+                    base = rest.base
+                    direction = rest.direction
+                }
+                rest != null -> {
+                    kind = AreaKind.MICHI
+                    type = FacilityType.MICHINOEKI
+                    base = rest.base
+                    direction = rest.direction
+                }
+                // 「○○IC」などの名前の区域は施設として出さない（近くの SA・PA の一部とみなすだけ）
+                first == null || (first.type != null && !first.type.isRestArea) -> {
+                    kind = AreaKind.UNNAMED
+                    type = tagType
+                    base = "名称不明"
+                    direction = null
+                }
+                else -> {
+                    kind = AreaKind.OTHER
+                    type = tagType
+                    base = first.base
+                    direction = first.direction
+                }
+            }
+            val f = Facility(
+                id = "a" + a.key, type = type, baseName = base, rawName = raw ?: "",
+                lat = a.centerLat, lon = a.centerLon,
+                etcOnly = false, etcReason = null, exitRef = null, destination = null
+            )
+            f.directionNote = direction
+            f.amenities.add(Amenity.TOILET) // 日本の SA/PA・道の駅は全てトイレあり
+            // 「亀山トラックステーション」「うずまちテラス」は種別を付けない（「羽沢」「都筑」のような地名だけなら「羽沢PA」）
+            if (kind == AreaKind.OTHER && !looksLikePlaceName(base)) f.plainName = true
+            out.add(AreaInfo(a, kind, f))
+        }
+        return out
+    }
+
+    /** 区域ごとに、すぐ近く（外周どうしが 300m 以内くらい）のほかの区域を覚える */
+    private fun linkNeighbors(infos: List<AreaInfo>) {
+        if (infos.size < 2) return
+        val sorted = infos.sortedBy { it.area.centerLat }
+        val lists = HashMap<AreaInfo, MutableList<AreaInfo>>()
+        for (i in sorted.indices) {
+            val a = sorted[i]
+            for (j in i + 1 until sorted.size) {
+                val b = sorted[j]
+                if (b.area.centerLat - a.area.centerLat > 0.02) break
+                val d = Geo.distance(a.area.centerLat, a.area.centerLon, b.area.centerLat, b.area.centerLon)
+                if (d > a.radius + b.radius + 300.0) continue
+                lists.getOrPut(a) { ArrayList(2) }.add(b)
+                lists.getOrPut(b) { ArrayList(2) }.add(a)
+            }
+        }
+        for ((info, list) in lists) info.neighbors = list
+    }
+
+    /** 漢字 4 文字以内（地名だけの名前） */
+    private fun looksLikePlaceName(s: String): Boolean =
+        s.length in 1..4 && s.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+
+    /**
+     * 名前の無い区域・SA の中の店など（[AreaKind.UNNAMED]・[AreaKind.OTHER]）は、[Params.aliasDist] 以内に SA・PA があれば
+     * その一部とみなす（設備はその SA・PA に寄せる）。名前の無い区域を「名称不明SA」として出さないため。
+     */
+    private fun linkAliases(infos: List<AreaInfo>, params: Params) {
+        val sapa = infos.filter { it.kind == AreaKind.SAPA }
+        if (sapa.isEmpty()) return
+        for (info in infos) {
+            if (info.kind != AreaKind.OTHER && info.kind != AreaKind.UNNAMED) continue
+            val a = info.area
+            var best: AreaInfo? = null
+            var bestD = params.aliasDist
+            for (s in sapa) {
+                if (abs(s.area.centerLat - a.centerLat) > 0.01 || abs(s.area.centerLon - a.centerLon) > 0.012) continue
+                val d = Geo.distance(a.centerLat, a.centerLon, s.area.centerLat, s.area.centerLon)
+                if (d < bestD) {
+                    bestD = d
+                    best = s
+                }
+            }
+            if (best != null) {
+                info.aliasOf = best
+                best.facility.mergeFrom(info.facility)
+            }
+        }
+    }
+
+    /** 名前の無い区域（近くに SA・PA の区域が無いもの）を、近くの分岐の SA・PA の一部とみなす */
+    private fun linkUnnamedToJunctions(infos: List<AreaInfo>, restJunctions: List<Facility>, params: Params) {
+        if (restJunctions.isEmpty()) return
+        for (info in infos) {
+            if (info.kind != AreaKind.UNNAMED || info.aliasOf != null) continue
+            val a = info.area
+            var best: Facility? = null
+            var bestD = params.aliasDist
+            for (f in restJunctions) {
+                if (f.type == FacilityType.MICHINOEKI) continue
+                if (abs(f.lat - a.centerLat) > 0.01 || abs(f.lon - a.centerLon) > 0.012) continue
+                val d = Geo.distance(a.centerLat, a.centerLon, f.lat, f.lon)
+                if (d < bestD) {
+                    bestD = d
+                    best = f
+                }
+            }
+            if (best != null) {
+                info.aliasFacility = best
+                best.mergeFrom(info.facility)
+            }
+        }
+    }
+
+    /** 停車中の判定に使う区域（道路に付いた・分岐と結び付いた区域と、その一部とみなした区域だけ） */
+    private fun restAreaRefs(infos: List<AreaInfo>): List<RestAreaRef> {
+        val out = ArrayList<RestAreaRef>()
+        for (info in infos) {
+            val alias = info.aliasOf
+            val target: Facility = when {
+                alias != null -> if (alias.anchored || alias.linked) alias.facility else null
+                info.aliasFacility != null -> info.aliasFacility
+                info.anchored || info.linked -> info.facility
+                else -> null
+            } ?: continue
+            val a = info.area
+            out.add(RestAreaRef(a.centerLat, a.centerLon, max(info.extent, 150.0) + 80.0, FacilityRefName(target.displayName)))
+        }
+        return out
+    }
+
+    /**
+     * 区域を道路の向き（有向エッジ）に付ける。付いたら true。
+     *  - SA・PA: その区域に入るランプが分かれる地点（右側の出口・集約型 SA でも正しい向きに付く）と、
+     *    ランプが見つからないときは、区域が本線のすぐ左側（または本線にかかっている）こと
+     *  - 道の駅・そのほか: ランプがその区域で終わる（本線から直接入れる）ときと、バイパス（一般道）のすぐ左側にあるときだけ
+     */
     private fun anchorRestArea(
         graph: RoadGraph,
-        a: OsmArea,
-        f: Facility,
+        info: AreaInfo,
         perEdge: Array<MutableList<FacilityAnchor>>,
-        params: Params
-    ) {
-        val extent = areaExtent(a)
-        val near = graph.nearby(a.centerLat, a.centerLon, params.areaSearchRadius + extent) { !it.attr.isLink }
-        val accepted = ArrayList<EdgeProjection>()
-        for (p in near) {
-            val e = graph.edges[p.edge]
-            val ok = when {
-                e.attr.bidirectional -> true
-                p.lateral > 0 -> true
-                // 区域が本線にかかっている（中央分離帯側・上下集約）→ 両方向
-                a.contains(p.lat, p.lon) -> true
-                else -> {
-                    // 右側にある場合: より近くに「区域を左側に見る対向車線」があれば対向車線用
-                    val b = e.bearingAt(p.offset)
-                    near.none { q ->
-                        q.edge != p.edge && q.dist < p.dist && q.lateral > 0 &&
-                            abs(Geo.diffDeg(graph.edges[q.edge].bearingAt(q.offset), b)) > 120.0
-                    }
-                }
-            }
-            if (ok) accepted.add(p)
-        }
-        for (p in accepted) {
-            val e = graph.edges[p.edge]
-            val clamped = p.offset <= 0.5 || p.offset >= e.length - 0.5
-            if (clamped) {
-                val b = e.bearingAt(p.offset)
-                val better = accepted.any { q ->
-                    q !== p && q.dist <= p.dist + 1.0 &&
-                        abs(Geo.diffDeg(graph.edges[q.edge].bearingAt(q.offset), b)) < 60.0 &&
-                        q.offset > 0.5 && q.offset < graph.edges[q.edge].length - 0.5
-                }
-                if (better) continue
-            }
-            perEdge[p.edge].add(FacilityAnchor(f, p.edge, p.offset))
-        }
+        params: Params,
+        namedExitVertices: Set<Int>
+    ): Boolean {
+        val strict = info.kind != AreaKind.SAPA
+        val ramps = rampAnchors(graph, info, perEdge, params, strict, namedExitVertices)
+        val geo = geometricAnchors(graph, info, perEdge, ramps)
+        return ramps || geo
+    }
 
-        // その区域へ入るランプが分かれる本線上の地点（右側出口・集約型 SA でも正しい方向に付く）
-        val linkNear = graph.nearby(a.centerLat, a.centerLon, extent + 220.0) { it.attr.isLink }
-        val touching = linkNear.map { graph.edges[it.edge] }.filter { touches(it, a, params) }
-        if (touching.isEmpty()) return
+    /** ランプが、本線のこの向きから U ターンの向き（100° より大きく曲がる）に出ていくか（対面通行の道路で反対向きの車線のランプ） */
+    private fun uTurnRamp(ramp: Edge, mainBearing: Double): Boolean =
+        abs(Geo.diffDeg(ramp.bearingAt(min(20.0, ramp.length)), mainBearing)) > 100.0
+
+    /**
+     * 対面通行の高速道路で、その向きから入れない（ランプが U ターンの向きに出る）地点か。
+     * 名前の付いた SA・PA の分岐を、反対向きの車線に付けないために使う
+     */
+    private fun wrongSideSpot(graph: RoadGraph, o: Occ): Boolean {
+        val e = graph.edges[o.edge]
+        if (o.index != 0 || e.attr.isLink || !e.attr.bidirectional || e.attr.generalRoad) return false
+        val links = graph.outEdges(e.from).map { graph.edges[it] }.filter { it.attr.isLink }
+        return links.isNotEmpty() && links.all { uTurnRamp(it, e.bearingAt(0.0)) }
+    }
+
+    /** ランプがほかの区域（この区域の一部とみなしたものを除く）の中を通るか */
+    private fun passesOtherArea(e: Edge, info: AreaInfo): Boolean {
+        if (info.neighbors.isEmpty()) return false
+        val p = DoubleArray(2)
+        for (nb in info.neighbors) {
+            if (nb.area.rings.isEmpty()) continue
+            val r = nb.resolved()
+            if (r === info || nb.aliasOf === info) continue
+            if (Geo.distance(e.lat[0], e.lon[0], nb.area.centerLat, nb.area.centerLon) > nb.radius + e.length + 20.0) continue
+            var off = 0.0
+            while (true) {
+                e.pointAt(off, p)
+                if (distToArea(nb, p[0], p[1]) <= 0.0) return true
+                if (off >= e.length) break
+                off = min(e.length, off + 15.0)
+            }
+        }
+        return false
+    }
+
+    /** ランプの先（前方）のようす: 区域の中で終わるか、本線へ出るか */
+    private class Chain(val endsInside: Boolean, val reached: List<RoadAttr>)
+
+    /** その区域へ入るランプが本線から分かれる地点に付ける。付けた（見つけた）ら true */
+    private fun rampAnchors(
+        graph: RoadGraph,
+        info: AreaInfo,
+        perEdge: Array<MutableList<FacilityAnchor>>,
+        params: Params,
+        strict: Boolean,
+        namedExitVertices: Set<Int>
+    ): Boolean {
+        val a = info.area
+        val f = info.facility
+        val linkNear = graph.nearby(a.centerLat, a.centerLon, info.extent + 220.0) { it.attr.isLink }
+        val levels = linkNear.map { graph.edges[it.edge] }.associateWith { touchLevel(graph, it, info, params) }.filterValues { it > 0 }
+        if (levels.isEmpty()) return false
+        // 区域に入る（中で終わる）ランプがあれば、通り抜ける・そばを通るだけのランプ（反対車線のスマート IC のランプなど）は使わない
+        val best = levels.values.max()
+        val touching = levels.filterValues { it == best }.keys
+        var found = false
+        val maxBack = if (strict) 1500.0 else 3000.0
+        for (t in touching) {
+            // 道の駅などは、ランプがその区域で終わる・同じ本線へ戻るものだけ（そばを通る IC のランプは使わない）
+            val chain = if (strict) chainFrom(graph, t, info) ?: continue else null
+            val visited = HashSet<Int>()
+            val queue = ArrayDeque<Pair<Int, Double>>()
+            queue.add(t.id to 0.0)
+            while (queue.isNotEmpty()) {
+                val (eid, d) = queue.removeFirst()
+                if (!visited.add(eid)) continue
+                val e = graph.edges[eid]
+                val start = e.from
+                val mainIns = graph.inEdges(start).map { graph.edges[it] }.filter { !it.attr.isLink }
+                if (mainIns.isNotEmpty()) {
+                    // IC・JCT の名前の付いた分岐から入るもの（IC を出た先の道の駅など）は使わない
+                    if (strict && start in namedExitVertices) continue
+                    // ここで本線から分かれている → 本線の続き（同じ路線）に出口として付ける
+                    for (mi in mainIns) {
+                        if (chain != null && !chain.endsInside && chain.reached.none { sameRoute(it, mi.attr) }) continue
+                        // 対面通行の高速道路で、反対車線から右へ（U ターンの向きに）入るランプは使わない
+                        if (!mi.attr.generalRoad && uTurnRamp(e, mi.bearingAt(mi.length))) continue
+                        val conts = graph.outEdges(start).map { graph.edges[it] }
+                            .filter { !it.attr.isLink && it.twin != mi.id && !(it.wayId == mi.wayId && it.forwardOnWay != mi.forwardOnWay) }
+                        for (c in conts) {
+                            found = true
+                            if (perEdge[c.id].none { it.facility === f && it.offset < 50.0 }) perEdge[c.id].add(FacilityAnchor(f, c.id, 0.0))
+                        }
+                    }
+                    continue
+                }
+                for (pid in graph.inEdges(start)) {
+                    if (pid == e.twin) continue
+                    val pe = graph.edges[pid]
+                    if (!pe.attr.isLink) continue
+                    // ほかの SA・PA（反対車線の PA・ハイウェイオアシス）を通ってくる道は、その区域のもの
+                    if (passesOtherArea(pe, info)) continue
+                    val nd = d + pe.length
+                    if (nd < maxBack) queue.add(pid to nd)
+                }
+            }
+        }
+        return found
+    }
+
+    /** ランプ t から前へたどって、区域の中（すぐそば）で終わるか・どの本線へ出るか。どちらでもなければ null */
+    private fun chainFrom(graph: RoadGraph, t: Edge, info: AreaInfo): Chain? {
+        val node = info.area.rings.isEmpty()
+        var inside = false
+        val reached = ArrayList<RoadAttr>()
         val visited = HashSet<Int>()
         val queue = ArrayDeque<Pair<Int, Double>>()
-        for (e in touching) queue.add(e.id to 0.0)
+        queue.add(t.id to 0.0)
         while (queue.isNotEmpty()) {
             val (eid, d) = queue.removeFirst()
             if (!visited.add(eid)) continue
             val e = graph.edges[eid]
-            val start = e.from
-            val mainIns = graph.inEdges(start).map { graph.edges[it] }.filter { !it.attr.isLink }
-            if (mainIns.isNotEmpty()) {
-                // ここで本線から分かれている → 本線の続き（同じ路線）に出口として付ける
-                for (mi in mainIns) {
-                    val conts = graph.outEdges(start).map { graph.edges[it] }
-                        .filter { !it.attr.isLink && it.twin != mi.id && !(it.wayId == mi.wayId && it.forwardOnWay != mi.forwardOnWay) }
-                    for (c in conts) {
-                        if (perEdge[c.id].none { it.facility === f && it.offset < 50.0 }) perEdge[c.id].add(FacilityAnchor(f, c.id, 0.0))
-                    }
-                }
+            val nexts = graph.outEdges(e.to).filter { it != e.twin }
+            if (nexts.isEmpty()) {
+                val vx = graph.vertices[e.to]
+                if (distToArea(info, vx.lat, vx.lon) <= (if (node) 120.0 else 40.0)) inside = true
                 continue
             }
-            for (pid in graph.inEdges(start)) {
-                val pe = graph.edges[pid]
-                if (!pe.attr.isLink) continue
-                val nd = d + pe.length
-                if (nd < 3000.0) queue.add(pid to nd)
+            for (n in nexts) {
+                val ne = graph.edges[n]
+                if (ne.attr.isLink) {
+                    val nd = d + e.length
+                    if (nd < 1500.0) queue.add(n to nd)
+                } else {
+                    reached.add(ne.attr)
+                }
             }
         }
+        return if (inside || reached.isNotEmpty()) Chain(inside, reached) else null
     }
 
-    private fun touches(e: Edge, a: OsmArea, params: Params): Boolean {
-        for (i in 0 until e.pointCount) {
-            if (a.contains(e.lat[i], e.lon[i])) return true
-            if (a.rings.isEmpty() && Geo.distance(e.lat[i], e.lon[i], a.centerLat, a.centerLon) < params.areaNearLinkDist) return true
+    /**
+     * ランプで付けられなかった区域を、道路とのすき間・左右で付ける。付けたら true。
+     *  - SA・PA（高速道路）: 区域が本線から 120m（ノードだけの区域は中心が 220m）以内で、進行方向の左側にある。
+     *    右側は、ほかに区域を左側に見る車線（対向車線）が無いときだけ（集約型）。区域が本線にかかっていれば両方向
+     *  - バイパス（一般道）: 30m（ノードは 120m）以内で左側。道の駅などはバイパスだけ
+     *  - 対面通行の道路は両方向。区域の中心が道路の端より先にある（射影が端で止まる）エッジは使わない（v2.23 まではこれで反対車線に付いた）
+     * ランプで付いた区域は、本線にかかっているとき・対面通行のときだけ（ほかの車線に余計に付けない）
+     */
+    private fun geometricAnchors(
+        graph: RoadGraph,
+        info: AreaInfo,
+        perEdge: Array<MutableList<FacilityAnchor>>,
+        rampFound: Boolean
+    ): Boolean {
+        val a = info.area
+        val f = info.facility
+        val node = a.rings.isEmpty()
+        val sapa = info.kind == AreaKind.SAPA
+        class Cand(val p: EdgeProjection, val e: Edge, val gap: Double)
+        val near = graph.nearby(a.centerLat, a.centerLon, info.extent + 240.0) { !it.attr.isLink }
+        val cands = ArrayList<Cand>()
+        for (p in near) {
+            val e = graph.edges[p.edge]
+            val gen = e.attr.generalRoad
+            if (!sapa && !gen) continue
+            val limit = when {
+                sapa && !gen -> if (node) 220.0 else 120.0
+                else -> if (node) 120.0 else 30.0
+            }
+            if (p.dist - info.radius > limit) continue
+            val gap = if (node) p.dist else edgeGapNear(e, info, p.offset)
+            if (gap > limit) continue
+            cands.add(Cand(p, e, gap))
         }
-        return false
+        if (cands.isEmpty()) return false
+        val minGap = cands.minOf { it.gap }
+        var any = false
+        for (c in cands) {
+            val e = c.e
+            val p = c.p
+            // 射影が端で止まるもの: 区域の中心がちょうど頂点の横にあるときだけ、先のエッジの始点を使う
+            val atStart = p.offset <= 0.5
+            val atEnd = p.offset >= e.length - 0.5
+            if (atEnd) continue
+            if (atStart && cands.none { q ->
+                    q !== c && q.e.to == e.from && q.e.id != e.twin && q.p.offset >= q.e.length - 0.5 && abs(q.p.dist - p.dist) < 3.0
+                }
+            ) continue
+            val spanning = !node && c.gap <= 0.0 && a.contains(p.lat, p.lon)
+            val ok = when {
+                spanning -> true
+                rampFound -> false
+                // 対面通行の道路: 片方の車線だけの施設（「上り」「下り」・反対側にも同じ名前の区域）は左側の向きだけ。そのほかは両方向
+                e.attr.bidirectional -> !info.oneSided() || p.lateral > 0
+                p.lateral > 0 -> c.gap <= minGap + 60.0
+                !sapa -> false
+                // 右側: ほかに区域を左側に見る車線があれば、そちらの施設
+                else -> cands.none { q -> q !== c && q.e.id != e.twin && !q.e.attr.bidirectional && q.p.lateral > 0 && q.gap <= c.gap + 30.0 }
+            }
+            if (!ok) continue
+            any = true
+            if (perEdge[e.id].none { it.facility === f && abs(it.offset - p.offset) < 50.0 }) perEdge[e.id].add(FacilityAnchor(f, e.id, p.offset))
+        }
+        return any
+    }
+
+    /** エッジの offset の前後（区域の大きさ＋80m）で、区域までのいちばん短い距離（10m おきに調べる） */
+    private fun edgeGapNear(e: Edge, info: AreaInfo, offset: Double): Double {
+        val from = max(0.0, offset - info.extent - 80.0)
+        val to = min(e.length, offset + info.extent + 80.0)
+        val p = DoubleArray(2)
+        var best = Double.MAX_VALUE
+        var off = from
+        while (true) {
+            e.pointAt(off, p)
+            val d = distToArea(info, p[0], p[1])
+            if (d < best) best = d
+            if (best <= 0.0 || off >= to) break
+            off = min(to, off + 10.0)
+        }
+        return best
+    }
+
+    /**
+     * ランプと区域の関係（v2.24）。
+     *  - [TOUCH_ENTER]: ランプが区域の中で終わる・区域のすぐそば（40m 以内）で行き止まりになる
+     *    （区域の中の通路が道路のデータに無い。湾岸長島PA など）。行き止まりは、いちばん近い区域のものだけで、
+     *    行き先（destination）がほかの所（「国道23号」など）のランプは入れない（IC のランプが地図データの端で切れているもの）
+     *  - [TOUCH_PASS]: 区域の中を通り抜ける（談合坂SA の上り線の区域を通る、下り線のスマート IC のランプなど）
+     *  - [TOUCH_NEAR]: 区域のすぐそば（8m 以内）を通る。ノードだけの区域は中心から [Params.areaNearLinkDist] 以内
+     *  - 0: 関係なし
+     */
+    private fun touchLevel(graph: RoadGraph, e: Edge, info: AreaInfo, params: Params): Int {
+        val a = info.area
+        if (a.rings.isEmpty()) {
+            for (i in 0 until e.pointCount) {
+                if (Geo.distance(e.lat[i], e.lon[i], a.centerLat, a.centerLon) < params.areaNearLinkDist) return TOUCH_NEAR
+            }
+            return 0
+        }
+        if (Geo.distance(e.lat[0], e.lon[0], a.centerLat, a.centerLon) > info.radius + e.length + 60.0) return 0
+        val end = graph.vertices[e.to]
+        val endD = distToArea(info, end.lat, end.lon)
+        if (endD <= 1.0) return TOUCH_ENTER
+        if (endD <= 40.0 && graph.outEdges(e.to).none { it != e.twin }) {
+            // 隣り合う区域（上下線の SA が並ぶ所など）では、行き止まりがいちばん近い区域のものだけ
+            val dest = e.attr.destination
+            val destOk = dest == null || FacilityNameParser.restKey(dest).contains(info.nameKey)
+            if (destOk && info.neighbors.none { it.resolved() !== info && distToArea(it, end.lat, end.lon) < endD }) return TOUCH_ENTER
+        }
+        // 端の点がポリゴンの外でも、途中で横切るものを拾う（15m おき）
+        val p = DoubleArray(2)
+        var off = 0.0
+        var near = false
+        while (true) {
+            e.pointAt(off, p)
+            val d = distToArea(info, p[0], p[1])
+            if (d <= 0.0) return TOUCH_PASS
+            if (d <= 8.0) near = true
+            if (off >= e.length) break
+            off = min(e.length, off + 15.0)
+        }
+        return if (near) TOUCH_NEAR else 0
+    }
+
+    /** 点から区域までの距離 [m]（中なら 0。ノードだけの区域は中心から） */
+    private fun distToArea(info: AreaInfo, lat: Double, lon: Double): Double {
+        val a = info.area
+        val dc = Geo.distance(lat, lon, a.centerLat, a.centerLon)
+        if (a.rings.isEmpty()) return dc
+        if (dc > info.radius + 2000.0) return dc - info.radius
+        if (a.contains(lat, lon)) return 0.0
+        val kx = Geo.metersPerDegLon(lat)
+        val ky = Geo.metersPerDegLat(lat)
+        var best = Double.MAX_VALUE
+        for (r in a.rings) {
+            val n = r.lat.size
+            if (n == 0) continue
+            if (n == 1) {
+                best = min(best, Geo.distance(lat, lon, r.lat[0], r.lon[0]))
+                continue
+            }
+            for (i in 0 until n - 1) {
+                val ax = (r.lon[i] - lon) * kx
+                val ay = (r.lat[i] - lat) * ky
+                val bx = (r.lon[i + 1] - lon) * kx
+                val by = (r.lat[i + 1] - lat) * ky
+                val dx = bx - ax
+                val dy = by - ay
+                val l2 = dx * dx + dy * dy
+                val t = if (l2 < 1e-9) 0.0 else ((-ax * dx - ay * dy) / l2).coerceIn(0.0, 1.0)
+                val px = ax + t * dx
+                val py = ay + t * dy
+                best = min(best, sqrt(px * px + py * py))
+            }
+        }
+        return best
     }
 
     // ------------------------------------------------------------------ オービス
@@ -779,8 +1275,9 @@ object FacilityExtractor {
         graph: RoadGraph,
         vertex: Int,
         mainAttr: RoadAttr,
+        mainBearing: Double,
         data: OsmDataSet,
-        areas: List<OsmArea>,
+        areas: List<AreaInfo>,
         params: Params
     ): ExitInfo {
         val v = graph.vertices[vertex]
@@ -795,13 +1292,23 @@ object FacilityExtractor {
                 otherRoadHighway = other != null && !other.attr.generalRoad
             )
         }
-        val nearAreas = areas.filter { Geo.distance(it.centerLat, it.centerLon, v.lat, v.lon) < 3000.0 }
+        val nearAreas = areas.filter {
+            it.resolved() != null && abs(it.area.centerLat - v.lat) < 0.03 && abs(it.area.centerLon - v.lon) < 0.04 &&
+                Geo.distance(it.area.centerLat, it.area.centerLon, v.lat, v.lon) < 3000.0 + it.radius
+        }
         val destination = exitEdges.firstNotNullOfOrNull { graph.edges[it].attr.destination }
         val linkName = exitEdges.firstNotNullOfOrNull { graph.edges[it].attr.name }
+        // 同じ本線の先（ランプがここへ戻るなら、別の道路への分岐ではない）
+        val forward = forwardMainLine(graph, vertex, mainAttr, mainBearing, params.rejoinSearchDist)
 
-        var reachedArea: OsmArea? = null
+        // 区域に入る（中で終わる）ランプの SA・PA と、通り抜ける・そばを通るだけの SA・PA（同じ本線へ戻るときだけ使う）
+        var touchedSapa: AreaInfo? = null
+        var passedSapa: AreaInfo? = null
+        val touchedOther = LinkedHashSet<AreaInfo>()
         var otherRoad: RoadAttr? = null
         var deadEnd = false
+        var rejoins = false
+        val deadEnds = ArrayList<Int>()
         var etcOnly = false
         var etcReason: String? = null
         val visited = HashSet<Int>()
@@ -811,7 +1318,17 @@ object FacilityExtractor {
             val (eid, d) = queue.removeFirst()
             if (!visited.add(eid)) continue
             val e = graph.edges[eid]
-            if (reachedArea == null && nearAreas.isNotEmpty()) reachedArea = areaTouchedBy(e, nearAreas, params)
+            for (info in nearAreas) {
+                if (touchedSapa != null && info.kind == AreaKind.SAPA) continue
+                val level = touchLevel(graph, e, info, params)
+                if (level == 0) continue
+                val r = info.resolved() ?: continue
+                if (r.kind == AreaKind.SAPA) {
+                    if (level == TOUCH_ENTER) touchedSapa = r else if (passedSapa == null) passedSapa = r
+                } else {
+                    touchedOther.add(r)
+                }
+            }
             for (nid in e.nodeIds) {
                 val tb = data.tollBooths[nid] ?: continue
                 if (isEtcOnlyToll(tb.tags)) {
@@ -820,8 +1337,9 @@ object FacilityExtractor {
                 }
             }
             val nexts = graph.outEdges(e.to)
-            if (nexts.isEmpty()) {
+            if (nexts.isEmpty() || nexts.all { it == e.twin }) {
                 deadEnd = true
+                deadEnds.add(e.to)
                 continue
             }
             for (n in nexts) {
@@ -830,63 +1348,105 @@ object FacilityExtractor {
                 if (ne.attr.isLink) {
                     val nd = d + e.length
                     if (nd < params.linkSearchMaxDist) queue.add(n to nd)
+                } else if (n in forward) {
+                    rejoins = true
                 } else if (differentRoad(ne.attr, mainAttr)) {
                     if (otherRoad == null) otherRoad = ne.attr
                 }
             }
         }
+        // ランプが入る区域: SA・PA はランプが区域の中で終わるとき（通り抜けるだけなら、同じ本線へ戻るときだけ。
+        // 反対車線の PA の中を通るスマート IC のランプなどを除く）、そのほか（道の駅など）はランプが区域の中（すぐそば）で終わるときだけ。
+        // SA・PA の区域を通らなくても、ランプが SA・PA のすぐそばで終わる（駐車場の中の道が無い）ならその SA・PA
+        var reached: AreaInfo? = touchedSapa
+        if (reached == null && deadEnds.isNotEmpty()) {
+            var bestD = Double.MAX_VALUE
+            for (vx in deadEnds) {
+                val p = graph.vertices[vx]
+                for (info in nearAreas) {
+                    val r = info.resolved() ?: continue
+                    val node = info.area.rings.isEmpty()
+                    val lim = if (r.kind == AreaKind.SAPA) (if (node) 220.0 else 150.0) else (if (node) 120.0 else 40.0)
+                    val d = distToArea(info, p.lat, p.lon)
+                    if (d <= lim && d < bestD) {
+                        bestD = d
+                        reached = r
+                    }
+                }
+            }
+        }
+        // 区域を通って同じ本線へ戻る（駐車場の中の道もランプとして登録されている）
+        if (reached == null && rejoins) reached = passedSapa ?: touchedOther.firstOrNull()
         val type = when {
-            reachedArea != null -> if (reachedArea.tags["highway"] == "services") FacilityType.SA else FacilityType.PA
+            reached != null -> reached.facility.type
             otherRoad != null && !deadEnd -> FacilityType.JCT
             otherRoad != null && deadEnd -> FacilityType.IC // 一般道へも出られるランプ（IC と JCT の複合）
             deadEnd -> FacilityType.IC
             else -> null
         }
         return ExitInfo(
-            type, reachedArea, etcOnly, etcReason, destination, otherRoad?.displayName, linkName,
-            otherRoadHighway = otherRoad != null && !otherRoad.generalRoad
+            type, reached, etcOnly, etcReason, destination, otherRoad?.displayName, linkName,
+            otherRoadHighway = otherRoad != null && !otherRoad.generalRoad,
+            rejoins = rejoins
         )
     }
 
-    private fun areaTouchedBy(e: Edge, nearAreas: List<OsmArea>, params: Params): OsmArea? {
-        val step = maxOf(1, e.pointCount / 12)
-        var i = 0
-        while (i < e.pointCount) {
-            val la = e.lat[i]
-            val lo = e.lon[i]
-            for (a in nearAreas) {
-                if (a.contains(la, lo)) return a
-                if (a.rings.isEmpty() && Geo.distance(la, lo, a.centerLat, a.centerLon) < params.areaNearLinkDist) return a
-            }
-            i += step
+    /**
+     * 頂点 vertex から同じ路線の本線を進行方向（mainBearing の向き）へ dist までたどったエッジの集合。
+     * ランプがこの中へ戻るなら、SA・PA の出入口や並行する車線（v2.24: 名前が途中で変わる路線
+     * 「伊勢湾岸自動車道 → 新東名高速道路」の SA へのランプを JCT としていた）
+     */
+    private fun forwardMainLine(graph: RoadGraph, vertex: Int, mainAttr: RoadAttr, mainBearing: Double, dist: Double): Set<Int> {
+        val set = HashSet<Int>()
+        val queue = ArrayDeque<Pair<Int, Double>>()
+        for (id in graph.outEdges(vertex)) {
+            val e = graph.edges[id]
+            if (e.attr.isLink || !sameRoute(e.attr, mainAttr)) continue
+            if (abs(Geo.diffDeg(e.startBearing, mainBearing)) > 90.0) continue
+            queue.add(id to 0.0)
         }
-        return null
+        while (queue.isNotEmpty()) {
+            val (id, d) = queue.removeFirst()
+            if (!set.add(id)) continue
+            val e = graph.edges[id]
+            val nd = d + e.length
+            if (nd >= dist) continue
+            for (n in graph.outEdges(e.to)) {
+                if (n == e.twin) continue
+                val ne = graph.edges[n]
+                if (ne.attr.isLink || !sameRoute(ne.attr, mainAttr)) continue
+                if (abs(Geo.diffDeg(ne.startBearing, e.endBearing)) > 100.0) continue
+                queue.add(n to nd)
+            }
+        }
+        return set
     }
 
-    private fun areaExtent(a: OsmArea): Double {
+    private fun areaExtent(a: OsmArea): Double = min(areaRadius(a), 450.0)
+
+    /** 中心から外周までの最大距離 [m] */
+    private fun areaRadius(a: OsmArea): Double {
         var m = 0.0
         for (r in a.rings) for (i in r.lat.indices) {
             m = maxOf(m, Geo.distance(a.centerLat, a.centerLon, r.lat[i], r.lon[i]))
         }
-        return min(m, 450.0)
+        return m
     }
 
-    private fun findAreaByName(
-        areas: List<OsmArea>,
-        areaFacility: Map<String, Facility>,
-        base: String,
-        lat: Double,
-        lon: Double
-    ): OsmArea? {
-        var best: OsmArea? = null
+    /** 名前の同じ区域（2.5km 以内でいちばん近いもの。「牧の原」と「牧之原」のような書き方の違いは同じとみなす） */
+    private fun findAreaByName(infos: List<AreaInfo>, base: String, lat: Double, lon: Double): AreaInfo? {
+        val key = FacilityNameParser.restKey(base)
+        var best: AreaInfo? = null
         var bestD = 2500.0
-        for (a in areas) {
-            val f = areaFacility[a.key] ?: continue
-            if (f.baseName != base) continue
+        for (info in infos) {
+            if (info.kind == AreaKind.UNNAMED || info.aliasOf != null) continue
+            val a = info.area
+            if (abs(a.centerLat - lat) > 0.03 || abs(a.centerLon - lon) > 0.04) continue
+            if (info.nameKey != key) continue
             val d = Geo.distance(lat, lon, a.centerLat, a.centerLon)
             if (d < bestD) {
                 bestD = d
-                best = a
+                best = info
             }
         }
         return best
@@ -894,28 +1454,28 @@ object FacilityExtractor {
 
     private fun assignPois(
         data: OsmDataSet,
-        areas: List<OsmArea>,
-        areaFacility: Map<String, Facility>,
+        infos: List<AreaInfo>,
         params: Params
     ) {
-        if (areas.isEmpty()) return
+        if (infos.isEmpty()) return
         for (p in data.pois.values) {
             val amenity = amenityOf(p.tags) ?: continue
-            var target: OsmArea? = null
+            var target: AreaInfo? = null
             var bestD = params.poiAreaRadius
-            for (a in areas) {
+            for (info in infos) {
+                val a = info.area
                 if (abs(a.centerLat - p.lat) > 0.006 || abs(a.centerLon - p.lon) > 0.008) continue
                 if (a.contains(p.lat, p.lon)) {
-                    target = a
+                    target = info
                     break
                 }
                 val d = Geo.distance(p.lat, p.lon, a.centerLat, a.centerLon)
                 if (d < bestD) {
                     bestD = d
-                    target = a
+                    target = info
                 }
             }
-            val f = target?.let { areaFacility[it.key] } ?: continue
+            val f = target?.facility ?: continue
             f.amenities.add(amenity)
             val name = nameOf(p.tags)
             val brand = p.tags["brand:ja"] ?: p.tags["brand"]

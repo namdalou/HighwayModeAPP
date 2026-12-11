@@ -8,9 +8,11 @@ enum class FacilityType(val badge: String, val label: String) {
     SA("SA", "サービスエリア"),
     PA("PA", "パーキングエリア"),
     TB("TB", "本線料金所"),
-    CAMERA("オービス", "速度取締機（オービス）");
+    CAMERA("オービス", "速度取締機（オービス）"),
+    /** 本線から直接入れる道の駅、バイパス沿いの道の駅（v2.24。SA・PA と見分ける） */
+    MICHINOEKI("道の駅", "道の駅");
 
-    val isRestArea: Boolean get() = this == SA || this == PA
+    val isRestArea: Boolean get() = this == SA || this == PA || this == MICHINOEKI
     val isExit: Boolean get() = this == IC || this == SIC
 }
 
@@ -86,6 +88,11 @@ class Facility(
     var noExit: Boolean = false
     /** 名称の無い分岐に、行き先（道路名・方面）を名前として付けた（「国道23号方面」と表示する） */
     var nameIsDestination: Boolean = false
+    /** 休憩施設の名前に種別を付けない（「亀山トラックステーション」「うずまちテラス」。v2.24） */
+    var plainName: Boolean = false
+
+    /** 同じ休憩施設かどうかを比べるための名前（書き方の違い「ヶ」「ケ」・空白などをそろえたもの。v2.24） */
+    val restKey: String by lazy(LazyThreadSafetyMode.PUBLICATION) { FacilityNameParser.restKey(baseName) }
 
     val displayName: String
         get() = when {
@@ -94,8 +101,9 @@ class Facility(
             nameIsDestination -> "${baseName}方面"
             // 名前のわからない出口（「出口」「出口3」）は「出口IC」としない
             type.isExit && baseName.startsWith("出口") -> baseName
-            // 「道の駅○○」「○○ハイウェイオアシス」は SA/PA を付けない
-            type.isRestArea && (baseName.startsWith("道の駅") || baseName.endsWith("オアシス")) -> baseName
+            // 「道の駅○○」（v2.24: IC・SA・PA も）、「○○ハイウェイオアシス」は種別を付けない
+            baseName.startsWith("道の駅") -> baseName
+            type.isRestArea && (plainName || baseName.endsWith("オアシス")) -> baseName
             type == FacilityType.SIC -> "${baseName}スマートIC"
             else -> baseName + type.badge
         }
@@ -104,7 +112,8 @@ class Facility(
     val listName: String
         get() = when {
             nameIsDestination -> "${baseName}方面"
-            type.isRestArea && (baseName.startsWith("道の駅") || baseName.endsWith("オアシス")) -> baseName
+            // バッジが「道の駅」なので、名前の「道の駅」は省く
+            type == FacilityType.MICHINOEKI -> baseName.removePrefix("道の駅").trim().ifEmpty { baseName }
             else -> baseName
         }
 

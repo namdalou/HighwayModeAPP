@@ -117,7 +117,13 @@ class SimParams(
     /** 車速信号の倍率誤差（1.02 = 2% 高めに出る） */
     val vehicleSpeedScale: Double = 1.0,
     /** 車両のジャイロ（Android Auto CarSensors, z 軸上向き）の送信頻度 [Hz]。0 なら送らない */
-    val vehicleGyroHz: Double = 0.0
+    val vehicleGyroHz: Double = 0.0,
+    /** GPS の測位が受信機で測られてから端末に届くまでの遅れ [s]（v2.24） */
+    val gpsLatencySec: Double = 0.0,
+    /** 遅れのばらつき [s]（± この幅で一様。0.5 未満） */
+    val gpsLatencyJitterSec: Double = 0.0,
+    /** 車速信号の届く間隔のばらつき [s]（± この幅で一様） */
+    val vehicleSpeedJitterSec: Double = 0.0
 )
 
 interface SimSink {
@@ -166,6 +172,8 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
     private var nextVehGyroT = startNanos
     private var tunnelExitT = Long.MIN_VALUE
     private var wasInTunnel = false
+    /** 届くのを待っている測位（届く時刻の順） */
+    private val pendingFixes = ArrayList<GpsFix>()
     private var vCap: DoubleArray
 
     // 取付姿勢（スマホ座標での上・前・左）
@@ -283,7 +291,8 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
 
         // ---- 車速信号・車両ジャイロ（Android Auto）
         if (params.vehicleSpeedHz > 0 && t >= nextVehT) {
-            nextVehT += (1e9 / params.vehicleSpeedHz).toLong()
+            val jit = if (params.vehicleSpeedJitterSec > 0) params.vehicleSpeedJitterSec * (2 * rnd.nextDouble() - 1) else 0.0
+            nextVehT += (1e9 / params.vehicleSpeedHz + jit * 1e9).toLong()
             // 車輪速は 0.1km/h 単位程度に丸められ、低速ではわずかに揺れる
             val vv = Math.round(v * params.vehicleSpeedScale * 36.0) / 36.0
             sink.vehicleSpeed(t, vv)
@@ -303,7 +312,8 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
             sink.rotation(t, r, if (inTun) 62.0 else 46.0 + 0.5 * gauss(), 46.0)
         }
 
-        // ---- GPS（1Hz）
+        // ---- GPS（1Hz）。遅れを付けたときは、測った時刻の位置で作って、遅れて届ける
+        while (pendingFixes.isNotEmpty() && pendingFixes[0].receivedNanos <= t) sink.gps(pendingFixes.removeAt(0))
         val inTun = inTunnel
         if (wasInTunnel && !inTun) tunnelExitT = t
         wasInTunnel = inTun
@@ -327,13 +337,25 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
                 val acc = (if (degraded) 18.0 else 4.0) + rnd.nextDouble() * 1.5
                 val spd = max(0.0, v + 0.1 * gauss())
                 val brg = if (v > 0.5) Geo.normalizeDeg(hd + (0.4 + atan2(0.15, v) * Geo.RAD) * gauss()) else null
-                sink.gps(
-                    GpsFix(
-                        timeNanos = t, wallTimeMs = wallMs(t), lat = lat, lon = lon, accuracyM = acc,
-                        speedMs = spd, speedAccMs = 0.3, bearingDeg = brg,
-                        bearingAccDeg = if (brg != null) max(1.0, atan2(0.3, max(v, 0.1)) * Geo.RAD) else null
+                val bAcc = if (brg != null) max(1.0, atan2(0.3, max(v, 0.1)) * Geo.RAD) else null
+                if (params.gpsLatencySec <= 0.0 && params.gpsLatencyJitterSec <= 0.0) {
+                    sink.gps(
+                        GpsFix(
+                            timeNanos = t, wallTimeMs = wallMs(t), lat = lat, lon = lon, accuracyM = acc,
+                            speedMs = spd, speedAccMs = 0.3, bearingDeg = brg, bearingAccDeg = bAcc
+                        )
                     )
-                )
+                } else {
+                    val lag = max(0.0, params.gpsLatencySec + params.gpsLatencyJitterSec * (2 * rnd.nextDouble() - 1))
+                    val at = t + (lag * 1e9).toLong()
+                    val f = GpsFix(
+                        timeNanos = t, wallTimeMs = wallMs(t), lat = lat, lon = lon, accuracyM = acc,
+                        speedMs = spd, speedAccMs = 0.3, bearingDeg = brg, bearingAccDeg = bAcc, receivedNanos = at
+                    )
+                    var i = pendingFixes.size
+                    while (i > 0 && pendingFixes[i - 1].receivedNanos > at) i--
+                    pendingFixes.add(i, f)
+                }
             }
         }
     }

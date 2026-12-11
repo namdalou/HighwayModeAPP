@@ -408,6 +408,29 @@ object EngineHost {
         traffic?.refreshNow()
     }
 
+    /**
+     * 位置と速度の受け取りの様子（開発者向け設定の「位置と速度（確認用）」。v2.24）。
+     * エンジン用スレッドで集めて、結果はメインスレッドで渡す（動いていなければ空）。
+     */
+    fun positionReport(done: (List<String>) -> Unit) {
+        val h = handler
+        if (h == null || engine == null) {
+            main.post { done(emptyList()) }
+            return
+        }
+        h.post {
+            val lines = ArrayList<String>()
+            try {
+                engine?.let { lines += it.positionReport(SystemClock.elapsedRealtimeNanos()) }
+            } catch (e: Exception) {
+                lines += "取得できません: ${e.javaClass.simpleName} ${e.message ?: ""}"
+            }
+            location?.let { lines += "衛星: 使用 ${it.satellitesUsed}・見えている ${it.satellitesVisible}・測位の間隔の設定 ${it.intervalMs} ms" }
+            lines += "電池の節約: ${powerLevel.label}" + if (demo != null) "（デモ走行中）" else ""
+            main.post { done(lines) }
+        }
+    }
+
     // ------------------------------------------------------------------ カーナビ（Google マップなど）
 
     /** カーナビの次の案内（text が null ならナビ終了）。source は案内を出しているアプリの名前。エンジン用スレッドで反映する */
