@@ -13,7 +13,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import com.example.highwaymode.core.model.GpsFix
-import kotlin.math.abs
 
 /**
  * GNSS（GPS_PROVIDER）の生の測位を受け取る。通常は 1Hz 以上、電池の節約中は [setInterval] の間隔で。
@@ -119,13 +118,16 @@ class LocationInput(
          * android.location.Location → エンジンの測位（車両の GPS でも使う）。
          * 測位時刻が端末の時計（elapsedRealtimeNanos）とかけ離れている場合（車両の GPS で時計の基準が違うなど）は、
          * 受け取った時刻を使う（時刻が前後すると、上下線・ランプの判定が乱れるため）。
+         * 受け取った時刻（receivedNanos）も渡す。GPS が途切れたかどうかは、こちらで判断する（v2.24）。
+         * @param fromVehicle 車の GPS（Android Auto）の測位
          */
-        fun toFix(loc: Location): GpsFix {
+        fun toFix(loc: Location, fromVehicle: Boolean = false): GpsFix {
             val speedAcc = if (Build.VERSION.SDK_INT >= 26 && loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond.toDouble() else null
             val bearingAcc = if (Build.VERSION.SDK_INT >= 26 && loc.hasBearingAccuracy()) loc.bearingAccuracyDegrees.toDouble() else null
             val now = SystemClock.elapsedRealtimeNanos()
             val lt = loc.elapsedRealtimeNanos
-            val t = if (lt > 0 && abs(now - lt) < 5_000_000_000L) lt else now
+            // 受け取った時刻より後の測位時刻はありえないので、そのときも受け取った時刻にする
+            val t = if (lt > 0 && lt <= now && now - lt < 5_000_000_000L) lt else now
             return GpsFix(
                 timeNanos = t,
                 wallTimeMs = System.currentTimeMillis(),
@@ -135,7 +137,9 @@ class LocationInput(
                 speedMs = if (loc.hasSpeed()) loc.speed.toDouble() else null,
                 speedAccMs = speedAcc,
                 bearingDeg = if (loc.hasBearing()) loc.bearing.toDouble() else null,
-                bearingAccDeg = bearingAcc
+                bearingAccDeg = bearingAcc,
+                receivedNanos = now,
+                fromVehicle = fromVehicle
             )
         }
     }

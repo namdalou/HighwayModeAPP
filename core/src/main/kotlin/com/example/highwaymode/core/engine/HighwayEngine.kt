@@ -51,8 +51,11 @@ import kotlin.math.sqrt
 class EngineConfig(
     val maxRouteLength: Double = 150_000.0,
     val maxFacilities: Int = 30,
-    /** GPS が途切れてから推測航法に入るまで [s] */
-    val drStartAfterSec: Double = 2.2,
+    /**
+     * GPS の測位が届かなくなってから推測航法に入るまでの最短の時間 [s]。測位の届く間隔に合わせて長くする（[GpsReception]。v2.24）。
+     * v2.23 までは測った時刻から 2.2 秒で、測位の遅れの大きい端末では毎秒の測位でも推測航法に出入りしていた
+     */
+    val drStartAfterSec: Double = 2.6,
     val outputIntervalSec: Double = 1.0,
     val routeRefreshSec: Double = 8.0
 )
@@ -129,7 +132,19 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     // ---- GPS
     var lastFix: GpsFix? = null
         private set
+    /** 最後の良い測位の、受信機が測った時刻（推測航法で位置を進める起点） */
     private var lastGoodFixT = Long.MIN_VALUE
+    /** 最後の良い測位が車の GPS か */
+    private var lastGoodFromVehicle = false
+    /** GPS の受信状態（受信中・途切れた）の判定。届いた時刻で数える（v2.24） */
+    val gpsReception = GpsReception(minTimeoutSec = config.drStartAfterSec)
+    /** 周期処理の時刻と間隔（処理が詰まって遅れた回を見分ける。v2.24） */
+    private var lastTickT = Long.MIN_VALUE
+    private var tickGapSec = 0.25
+    /** 速度の出どころの表示（「車速信号」「GPS」「推定」）。3 秒続いたら切り替える（v2.24） */
+    private var speedSrcShown: String? = null
+    private var speedSrcCand: String? = null
+    private var speedSrcCandSince = Long.MIN_VALUE
     private var lastFixSpeed = Double.NaN
     private var lastFixSpeedT = Long.MIN_VALUE
     private var lastDrT = Long.MIN_VALUE
@@ -440,11 +455,14 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     /** 直近の GPS 測位の速度 [m/s]（無ければ NaN）。電池の節約の判定に使う */
     val lastGpsSpeedMs: Double get() = lastFixSpeed
 
-    /** 車両の GPS（スマホの測位が止まっているときだけ使う） */
+    /**
+     * 車両の GPS（スマホの測位が途切れているときだけ使う）。
+     * v2.24 から、スマホの良い測位が届いた時刻で比べる（v2.23 までは測った時刻どうしを比べていて、
+     * 車の GPS を使い始めると次の 2 回は使われず、その合間に推測航法に入っていた）
+     */
     fun onVehicleLocation(fix: GpsFix) {
         vehicle.connected = true
-        val gpsStale = lastGoodFixT == Long.MIN_VALUE || fix.timeNanos - lastGoodFixT > 2_500_000_000L
-        if (gpsStale) onGps(fix)
+        if (gpsReception.phoneStale(fix.receivedNanos)) onGps(fix)
     }
 
     fun setVehicleConnected(connected: Boolean) {
@@ -557,7 +575,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     private fun maybeCompassUpdate(t: Long) {
         if (!compassMagOk || compassAxisHeading.isNaN()) return
         if (lastCompassUpdateT != Long.MIN_VALUE && t - lastCompassUpdateT < 1_000_000_000L) return
-        val gpsFresh = lastGoodFixT != Long.MIN_VALUE && t - lastGoodFixT < 2_500_000_000L
+        val gpsFresh = gpsReception.fresh(t)
         if (gpsFresh && speedFilter.v >= 3.0) return // GPS 方位の方が圧倒的に正確
         val ch = compass.carHeading(compassAxisHeading) ?: return
         // 車内の地磁気は車体の鉄・電装品で数度〜十数度ゆがむ。ジャイロ積分の方が正確な間は使わず、
@@ -573,20 +591,31 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         val prev = lastFix
         lastFix = fix
         val good = fix.accuracyM <= 50.0
+        gpsReception.onFix(fix, good)
 
         // ---- 速度
         var vGps: Double? = fix.speedMs
         var vSigma = max(fix.speedAccMs ?: 0.5, 0.2)
+        // 速度を測った時刻（ドップラー速度は測位の時刻。位置の差から求めた速度は 2 回の測位の中ほど）
+        var vAt = t
         if (vGps == null && prev != null && good && prev.accuracyM <= 50.0) {
             val dt = (t - prev.timeNanos) * 1e-9
             if (dt in 0.5..5.0) {
                 vGps = Geo.distance(prev.lat, prev.lon, fix.lat, fix.lon) / dt
                 vSigma = 1.0 + 0.5 * (fix.accuracyM + prev.accuracyM) / dt
+                vAt = prev.timeNanos + (t - prev.timeNanos) / 2
             }
         }
-        if (vGps != null && good) speedFilter.updateSpeed(vGps, vSigma)
-        // 車速信号の倍率を GPS 速度で学習（直進中のみ）
-        if (vGps != null && good && vehicle.speedFresh(t, 0.6) && yawAbsEmaDeg < 1.0) {
+        if (vGps != null && good) {
+            // 車速信号が届いていて倍率を学習済みなら、車速信号を主にする（GPS の速度は弱く効かせる。
+            // 遅れて届く GPS の速度と引っ張り合って、表示の速度が揺れないように。v2.24）
+            val vehiclePrimary = vehicle.speedFresh(fix.receivedNanos) && vehicle.scaleLearnedSec >= 30.0
+            speedFilter.updateSpeed(vGps, if (vehiclePrimary) vSigma * 3.0 + 0.5 else vSigma, measuredAt = vAt)
+        }
+        // 車速信号の倍率を GPS 速度で学習（直進中・速度がほぼ一定のとき。GPS の速度は少し前のものなので、加減速中は比べない）
+        val steady = !lastFixSpeed.isNaN() && lastFixSpeedT != Long.MIN_VALUE && vGps != null &&
+            (t - lastFixSpeedT) * 1e-9 in 0.5..2.5 && abs(vGps - lastFixSpeed) / ((t - lastFixSpeedT) * 1e-9) < 0.3
+        if (vGps != null && good && steady && vehicle.speedFresh(fix.receivedNanos, 0.6 + gpsReception.latencySec) && yawAbsEmaDeg < 1.0) {
             val dtl = if (lastScaleLearnT == Long.MIN_VALUE) 1.0 else ((t - lastScaleLearnT) * 1e-9).coerceIn(0.0, 2.0)
             vehicle.learnScale(vGps, vSigma, dtl)
             lastScaleLearnT = t
@@ -644,6 +673,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         // ---- マップマッチング
         if (good) {
             lastGoodFixT = t
+            lastGoodFromVehicle = fix.fromVehicle
             lastDrT = t
             matcher.onFix(fix, speedFilter.v, headingObs(fix, bearingSigma))
             learnDriver(t, vGps)
@@ -654,6 +684,11 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
      * 周期処理（4Hz 程度で呼ぶ）。推測航法・停止検出・表示更新を行う。
      */
     fun onTick(t: Long, wallMs: Long): HighwaySnapshot {
+        // 周期処理が大きく遅れた（処理が詰まっていた）回は、届いている測位がまだ処理されていないことがある
+        val gap = if (lastTickT == Long.MIN_VALUE) 0.0 else (t - lastTickT) * 1e-9
+        val stalled = lastTickT != Long.MIN_VALUE && gap > max(1.0, tickGapSec * 3.0)
+        if (!stalled && gap in 0.02..3.0) tickGapSec += (gap - tickGapSec) * 0.1
+        lastTickT = t
         if (lastAccelT == Long.MIN_VALUE || t - lastAccelT > 500_000_000L) {
             speedFilter.predict(if (stationary) 0.0 else null, t)
         }
@@ -663,7 +698,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         }
         odoT = t
         updateStationary(t)
-        deadReckonIfNeeded(t)
+        deadReckonIfNeeded(t, gpsReception.update(t, stalled))
         trackTraffic(t)
         if (lastOutputT == Long.MIN_VALUE || t - lastOutputT >= (config.outputIntervalSec * 0.95e9).toLong()) {
             updateOutputs(t, wallMs)
@@ -735,7 +770,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     }
 
     private fun updateStationary(t: Long) {
-        val gpsFresh = lastGoodFixT != Long.MIN_VALUE && t - lastGoodFixT < 2_500_000_000L
+        val gpsFresh = gpsReception.fresh(t)
         val quiet: Boolean
         val need: Long
         if (vehicle.speedFresh(t)) {
@@ -775,10 +810,11 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         }
     }
 
-    private fun deadReckonIfNeeded(t: Long) {
-        if (matcher.candidateCount == 0 || lastGoodFixT == Long.MIN_VALUE) return
+    /** @param gpsLost GPS の測位が届かなくなった（[GpsReception.update]） */
+    private fun deadReckonIfNeeded(t: Long, gpsLost: Boolean) {
+        if (!gpsLost || matcher.candidateCount == 0 || lastGoodFixT == Long.MIN_VALUE) return
+        // 最後の測位を測った時刻からの時間（速度の不確かさの増え方に使う）
         val gpsAge = (t - lastGoodFixT) * 1e-9
-        if (gpsAge <= config.drStartAfterSec) return
         val from = if (lastDrT == Long.MIN_VALUE) lastGoodFixT else lastDrT
         if (t <= from) return
         val dt = (t - from) * 1e-9
@@ -873,7 +909,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         lastOutputT = t
         val r = matcher.result
         val fix = lastFix
-        val gpsAge = if (lastGoodFixT == Long.MIN_VALUE) null else (t - lastGoodFixT) * 1e-9
+        // 最後の良い測位が届いてからの時間（測った時刻からではない。v2.24）
+        val gpsAge = gpsReception.ageSec(t)
         val status = when {
             generalRoadMode -> EngineStatus.GENERAL_ROAD_MODE
             fix == null -> EngineStatus.WAITING_GPS
@@ -882,16 +919,21 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             else -> EngineStatus.OFF_HIGHWAY
         }
         val speedKmh = if (speedFilter.initialized) speedFilter.v * 3.6 else null
-        val speedSource = when {
-            vehicle.speedFresh(t) -> "車速信号"
-            gpsAge != null && gpsAge < 2.5 -> "GPS"
-            else -> "推定"
-        }
+        val speedSource = stableSpeedSource(
+            t,
+            when {
+                vehicle.speedFresh(t) -> "車速信号"
+                gpsReception.fresh(t) -> "GPS"
+                else -> "推定"
+            }
+        )
+        // 推測航法の表示は、入ってから [DR_SHOW_AFTER_SEC] 続いたときだけ（一瞬の出入りで表示が入れ替わらないように。v2.24）
+        val drShown = r.deadReckoning && gpsReception.lostForSec(t) >= DR_SHOW_AFTER_SEC
         val hdg = if (heading.initialized) heading.headingDeg else null
         val hdgSigma = if (heading.initialized) heading.sigmaDeg else null
         val srcLabel = when {
             !heading.initialized -> "-"
-            r.deadReckoning -> "ジャイロ"
+            drShown -> "ジャイロ"
             else -> when (heading.lastSource) {
                 HeadingFilter.Source.GPS -> "GPS"
                 HeadingFilter.Source.COMPASS -> "コンパス"
@@ -912,10 +954,11 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             currentProgress = Double.NaN
             snapshot = HighwaySnapshot(
                 status, wallMs, null, null, false, null, null, speedKmh, null, false,
-                hdg, hdgSigma, srcLabel, r.deadReckoning, fix?.accuracyM, gpsAge, r.confidence, emptyList(),
+                hdg, hdgSigma, srcLabel, drShown, fix?.accuracyM, gpsAge, r.confidence, emptyList(),
                 compass.calibrated, if (compass.calibrated) compass.offsetDeg else null, forwardAxis.valid,
                 heading.biasDegPerSec, null, null, fix?.lat, fix?.lon, dataMessage, 0.0, false,
-                traffic = trafficView(null, null, wallMs, 0.0), vehicle = vehicleView(t, null, 0.0), speedSource = speedSource
+                traffic = trafficView(null, null, wallMs, 0.0), vehicle = vehicleView(t, null, 0.0), speedSource = speedSource,
+                gpsFromVehicle = lastGoodFromVehicle
             )
             return
         }
@@ -933,8 +976,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             routeBuiltT = t
             prog = 0.0
         }
-        // マッチ結果は最後の GPS 測位時刻のもの → 現在時刻まで車速で外挿（最大 3 秒）
-        val lagSec = ((t - r.timeNanos) * 1e-9).coerceIn(0.0, 3.0)
+        // マッチ結果は最後の GPS 測位時刻のもの → 現在時刻まで車速で外挿（推測航法に入るまでの時間＋測位の遅れの分まで）
+        val lagSec = ((t - r.timeNanos) * 1e-9).coerceIn(0.0, gpsReception.timeoutSec + 2.0)
         val progress: Double = ((prog ?: 0.0) + speedFilter.v * lagSec).coerceAtMost(rt.length)
         currentProgress = progress
         val pf = profile!!
@@ -1061,7 +1104,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             directionText = directionText, nextRoadText = nextRoadText,
             speedKmh = speedKmh, limitKmh = lim.kmh.toInt(), limitTagged = lim.tagged,
             headingDeg = hdg, headingSigmaDeg = hdgSigma, headingSource = srcLabel,
-            deadReckoning = r.deadReckoning, gpsAccuracyM = fix?.accuracyM, gpsAgeSec = gpsAge,
+            deadReckoning = drShown, gpsAccuracyM = fix?.accuracyM, gpsAgeSec = gpsAge,
             matchConfidence = r.confidence, facilities = views,
             compassCalibrated = compass.calibrated,
             compassOffsetDeg = if (compass.calibrated) compass.offsetDeg else null,
@@ -1072,7 +1115,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             cameras = cams, traffic = trafficView(rtf, events, wallMs, progress, res, ext),
             vehicle = vehicleView(t, rt, progress), speedSource = speedSource,
             generalRoad = e.attr.generalRoad,
-            nav = navView(t, progress)
+            nav = navView(t, progress),
+            gpsFromVehicle = lastGoodFromVehicle
         )
         lastOnSnapshot = snapshot
         lastOnT = t
@@ -1105,15 +1149,74 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             limitKmh = lo.limitKmh, limitTagged = lo.limitTagged,
             headingDeg = hdg, headingSigmaDeg = if (heading.initialized) heading.sigmaDeg else null,
             headingSource = lo.headingSource, deadReckoning = false, gpsAccuracyM = fix.accuracyM,
-            gpsAgeSec = (t - lastGoodFixT) * 1e-9, matchConfidence = 0.0, facilities = views,
+            gpsAgeSec = gpsReception.ageSec(t), matchConfidence = 0.0, facilities = views,
             compassCalibrated = compass.calibrated, compassOffsetDeg = lo.compassOffsetDeg,
             forwardAxisValid = forwardAxis.valid, gyroBiasDegPerSec = heading.biasDegPerSec,
             driverRatio = lo.driverRatio, trafficRatio = null, lat = fix.lat, lon = fix.lon,
             dataMessage = dataMessage ?: "到着予定は「今から出発した場合」", routeLengthM = lo.routeLengthM,
             routeTruncated = lo.routeTruncated, cameras = emptyList(), traffic = lo.traffic,
             vehicle = vehicleView(t, route, if (currentProgress.isNaN()) 0.0 else currentProgress),
-            speedSource = lo.speedSource, generalRoad = lo.generalRoad, nav = lo.nav
+            speedSource = lo.speedSource, generalRoad = lo.generalRoad, nav = lo.nav,
+            gpsFromVehicle = lastGoodFromVehicle
         )
+    }
+
+    /** 速度の出どころの表示。新しい出どころが 3 秒続いたら切り替える（細かく入れ替わらないように。v2.24） */
+    private fun stableSpeedSource(t: Long, raw: String): String {
+        val shown = speedSrcShown
+        if (shown == null || raw == shown) {
+            speedSrcShown = raw
+            speedSrcCand = null
+            return raw
+        }
+        if (raw != speedSrcCand) {
+            speedSrcCand = raw
+            speedSrcCandSince = t
+        }
+        if (t - speedSrcCandSince >= SPEED_SOURCE_HOLD_NS) {
+            speedSrcShown = raw
+            speedSrcCand = null
+            return raw
+        }
+        return shown
+    }
+
+    /**
+     * 位置と速度の受け取りの様子（開発者向け設定の「位置と速度（確認用）」。v2.24）。
+     * エンジン用スレッドで呼ぶ。
+     */
+    fun positionReport(t: Long): List<String> {
+        val g = gpsReception
+        val out = ArrayList<String>()
+        fun f1(x: Double) = String.format(Locale.US, "%.1f", x)
+        fun f2(x: Double) = String.format(Locale.US, "%.2f", x)
+        val age = g.ageSec(t)
+        out += "GPS: " + when {
+            age == null -> "まだ受け取っていません"
+            g.lost -> "途切れています（最後の良い測位から ${f1(age)} 秒・推測航法 ${f1(g.lostForSec(t))} 秒）"
+            else -> "受信中（最後の良い測位から ${f1(age)} 秒" + (if (lastGoodFromVehicle) "・車の GPS" else "") + "）"
+        }
+        out += "測位の届く間隔 ${f2(g.intervalSec)} 秒・遅れ（測ってから届くまで）平均 ${f2(g.latencySec)} 秒・最大 ${f2(g.maxLatencySec)} 秒"
+        out += "推測航法に入るまで ${f1(g.timeoutSec)} 秒・入った回数 ${g.lostCount}" +
+            (if (g.lostCount > 0) "（最後は届いてから ${f1(g.lastLostAgeSec)} 秒）" else "") +
+            (if (g.stallSkips > 0) "・処理の遅れで見送った回数 ${g.stallSkips}" else "")
+        out += "受け取った測位: スマホ ${g.phoneFixes}・車 ${g.vehicleFixes}（誤差 50m 超で使わなかった ${g.poorFixes}）"
+        lastFix?.let { fx ->
+            out += "最後の測位: 誤差 ${f1(fx.accuracyM)}m" +
+                (fx.speedMs?.let { "・速度 ${f1(it * 3.6)}km/h" } ?: "・速度なし") +
+                (fx.bearingDeg?.let { "・方位 ${it.toInt()}°" } ?: "") +
+                (if (fx.fromVehicle) "（車の GPS）" else "")
+        }
+        val v = vehicle
+        out += if (v.speedSamples == 0) "車速信号: 受け取っていません" + (if (v.connected) "（車に接続中）" else "")
+        else "車速信号: " + (if (v.speedFresh(t)) "受信中" else "途切れています") +
+            "・届く間隔 ${f2(v.speedIntervalSec)} 秒・新しいとみなす ${f1(v.freshLimitSec)} 秒・" +
+            (if (v.speedIsRaw) "生の車速" else "メーターの速度") + "・倍率 ${String.format(Locale.US, "%.3f", v.scale)}（学習 ${v.scaleLearnedSec.toInt()} 秒）・受け取った数 ${v.speedSamples}"
+        out += "速度: " + (if (speedFilter.initialized) "${f1(speedFilter.v * 3.6)}km/h（±${f1(speedFilter.sigma * 3.6)}）" else "-") +
+            "・出どころ ${speedSrcShown ?: "-"}・GPS の遅れの補正 ${f1(speedFilter.lastLagCorrection * 3.6)}km/h" +
+            (if (stationary) "・停車中" else "")
+        out += "周期処理の間隔 ${f2(tickGapSec)} 秒"
+        return out
     }
 
     /** カーナビの案内との連携の状態（表示用） */
@@ -1274,6 +1377,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     }
 
     companion object {
+        /** 推測航法の表示を出すまでの時間 [s]（v2.24） */
+        private const val DR_SHOW_AFTER_SEC = 1.0
+        /** 速度の出どころの表示を切り替えるまでの時間 [ns]（v2.24） */
+        private const val SPEED_SOURCE_HOLD_NS = 3_000_000_000L
         private val COS_12 = cos(12.0 * Geo.DEG)
         private const val PREFETCH_AHEAD = 40_000.0
         /** SA/PA 停車中に直前の表示を保持する最長時間（2 時間） */

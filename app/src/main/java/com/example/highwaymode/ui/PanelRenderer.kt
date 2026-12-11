@@ -1296,7 +1296,9 @@ class PanelRenderer(var density: Float) {
             val acc = s.gpsAccuracyM
             when {
                 s.deadReckoning -> chips.add((if (s.speedSource == "車速信号") "推測航法（車速）" else "推測航法") to cAmber)
-                acc != null && (s.gpsAgeSec ?: 99.0) < 3 -> chips.add("GPS ±${acc.roundToInt()}m" to 0xFF43A047.toInt())
+                // 推測航法に入るまで（測位の間隔によって 2.6〜6 秒）は GPS のまま（v2.24。3 秒で「GPS 待ち」にすると、間隔のあく端末で入れ替わる）
+                acc != null && (s.gpsAgeSec ?: 99.0) < 8 ->
+                    chips.add((if (s.gpsFromVehicle) "車の GPS ±" else "GPS ±") + "${acc.roundToInt()}m" to 0xFF43A047.toInt())
                 else -> chips.add("GPS 待ち" to cAmber)
             }
             val tr = s.traffic

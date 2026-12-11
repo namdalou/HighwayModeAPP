@@ -257,16 +257,20 @@ class RouteAheadBuilder(
             return
         }
         // 同名・同種別が 3km 以内に重複（出口分岐ノードと SA/PA 区域など）→ 先の方を残す。
-        // ただし先の方が「出口なし」で、こちらに出口がある（並行する車線の出口）なら、こちらに置き換える
+        // ただし先の方が「出口なし」で、こちらに出口がある（並行する車線の出口）なら、こちらに置き換える。
+        // SA・PA・道の駅は、種別（SA と PA）や名前の書き方（「ヶ」「ケ」・空白）が違っても同じ施設とみなす（v2.24）
         val dupIndex = out.indexOfFirst {
-            it.facility.type == f.type && it.facility.baseName == f.baseName && distance - it.distance < 3000.0
+            distance - it.distance < 3000.0 && (
+                (it.facility.type == f.type && it.facility.baseName == f.baseName) ||
+                    (f.type.isRestArea && it.facility.type.isRestArea && it.facility.restKey == f.restKey)
+                )
         }
         if (dupIndex >= 0) {
             if (out[dupIndex].facility.noExit && !f.noExit) out[dupIndex] = UpcomingFacility(f, distance, edge, offset)
             return
         }
         // SA/PA 区域と、その出口分岐（種別推定が IC 等）の重複も同名なら除外
-        if (f.type.isRestArea && out.any { it.facility.baseName == f.baseName && it.facility.typeInferred && distance - it.distance < 2000.0 }) return
+        if (f.type.isRestArea && out.any { it.facility.restKey == f.restKey && it.facility.typeInferred && distance - it.distance < 2000.0 }) return
         out.add(UpcomingFacility(f, distance, edge, offset))
     }
 

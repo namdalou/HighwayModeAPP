@@ -140,8 +140,10 @@ class HighwaySnapshot(
     val headingDeg: Double?,
     val headingSigmaDeg: Double?,
     val headingSource: String,
+    /** 推測航法中（入ってから 1 秒以上続いているとき。v2.24） */
     val deadReckoning: Boolean,
     val gpsAccuracyM: Double?,
+    /** 最後の良い測位が届いてからの時間 [s]（v2.24 から、受信機が測った時刻ではなく届いた時刻で数える） */
     val gpsAgeSec: Double?,
     val matchConfidence: Double,
     val facilities: List<FacilityView>,
@@ -167,7 +169,9 @@ class HighwaySnapshot(
     /** 一般道のバイパスを走行中（信号・歩行者がありうる） */
     val generalRoad: Boolean = false,
     /** カーナビの案内との連携（ナビ中でなければ null） */
-    val nav: NavView? = null
+    val nav: NavView? = null,
+    /** 最後の良い測位が車の GPS（Android Auto）のもの（v2.24） */
+    val gpsFromVehicle: Boolean = false
 ) {
     companion object {
         fun initial(wallMs: Long) = HighwaySnapshot(

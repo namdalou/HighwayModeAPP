@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.23.2**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.24.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -22,7 +22,7 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、主要バイパスの判定（`graph/BypassClassifier`）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、主要バイパスの判定（`graph/BypassClassifier`）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
 | `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`）と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール |
 
@@ -119,12 +119,19 @@
   - **案内を出し続ける（v2.23.2）**：利用者の実機の記録で、Android Auto で Google マップが案内しているとき、このアプリに切り替えるとスマホに案内の通知（title「東に進む」・subText「20:56 着」・`car:text`「0 m」・`car:sub_text`「到着時刻: 20:56」）が一度出て数秒で消えると分かった（v2.23 は消えて 6 秒後に帯を消していた・読み取り待ちのうちに消えた通知は捨てていた）。いまは:
     - `onRemoved` は読み取り待ちの通知を捨てず（`removedWhilePending`）、読んでから `handleRemoved`。
     - 案内中の通知が消えた・案内でない内容に変わったとき、`EngineHost.carConnected` か、その通知が実行中でない・`car:` の部品つき（`activeTransient`）なら `startHold`（`held`）。それ以外（スマホだけ）は `scheduleClear`（6 秒）。
-    - 出し続けている間は `tick`（1 秒ごと）で `EngineHost.latest.speedKmh` を足して `traveledM` を増やし、帯の距離を減らす（10m 単位）。案内地点を `PASSED_M`（150m）過ぎた・距離の無い案内のまま `NO_DIST_STALE_M`（800m）走ったら、帯を「案内中・HH:mm 着」（`holdingText`）にし、エンジンの経路合わせから外す（`staleNoted`）。
+    - 出し続けている間は `tick`（1 秒ごと）で `EngineHost.latest.speedKmh` を足して `traveledM` を増やし、帯の距離を減らす（10m 単位）。案内地点を `PASSED_M`（150m）過ぎた・距離の無い案内のまま `NO_DIST_STALE_M`（800m）走ったら、エンジンの経路合わせから外す（`staleNoted`）。帯は v2.23.2 では「案内中・HH:mm 着」だったが、v2.24 から道なりの表示（下の「案内地点を過ぎたあと」）。
     - やめる（`checkHold`）：到着予定時刻（`NavText.etaOf` →`etaWallMs`）＋10 分・到着予定が分からず 45 分・「目的地/到着」の案内地点を 100m 過ぎた・車とのつながりが切れて 60 秒。出し続けている間に同じアプリが案内中でない通知（`NavText.isNotGuidance`：運転モード・ナビを開始など）を出したら 6 秒で消す。新しい案内が来たら `held` を解く。
     - 距離 5m 未満（「0 m」）は距離なし（`MIN_DIST_M`）。
     - **目的地だけの案内（`statusOnly`）**：Yahoo!カーナビの通知は題名＝目的地・本文「バックグランド時の案内：ON」で、次の案内が無い。`NavText.statusOf` で目的地を取り、ほかの案内を出していないときだけ帯に「目的地 ○○」（エンジンには渡さない。目的地の名前を出口と取り違えないため）。moviLink の通知は「位置情報取得中／ナビ利用中の為、位置情報を取得しています」だけで、出せるものが無い。
     - 確認用の記録（`recentReport`）は 30 件、同じ通知・同じ内容は回数をまとめ（新しい方 6 件の中）、消えた通知（`消えた:`）と判断（`event`：出し続けます・消す予定・消しました・案内地点を過ぎました）も入れる。
-    - **まだ未確認**：Android Auto で案内中、Google マップが曲がるたびに案内の通知を出すか（出なければ、案内地点を過ぎたあとは「案内中」のまま）。Yahoo!カーナビ・moviLink を Android Auto で案内させたまま、このアプリを前に出したときに、Android Auto の決まり（ほかのアプリが前のときは案内を通知で出す）どおりの通知が出るか。
+    - **まだ未確認**：Android Auto で案内中、Google マップが曲がるたびに案内の通知を出すか（出なければ、案内地点を過ぎたあとは下の「道なりの表示」のまま）。Yahoo!カーナビ・moviLink を Android Auto で案内させたまま、このアプリを前に出したときに、Android Auto の決まり（ほかのアプリが前のときは案内を通知で出す）どおりの通知が出るか。
+  - **案内地点を過ぎたあと（v2.24）**：利用者の報告「Google マップで案内中、数 km 直進が続く場面で『案内中』だけになった（あと何 km 直進などの表示もない）。Google マップに切り替えて戻ると『○○まで直進』と距離が出た」。Android Auto で案内中、このアプリが前にある間は、Google マップは切り替えたときと曲がる場所が近づいたときにだけ案内の通知を出す（と考えられる）ので、曲がったあとの長い直進の間は次の通知が来ない。v2.23.2 は案内地点を過ぎると「案内中・20:56 着」とだけ出していた。いまは:
+    - `followMode()`（`held` か `activeTransient`（すぐ消える通知）で、`stale()`）なら、`NavFollow.banner(freshSnapshot(), etaText())` を帯に出す。エンジンが `ON_HIGHWAY` なら `NavFollow.nextPoint`（前方の施設のうち、100m より先・100km 以内の最初の JCT か出口のある IC（スマート IC を含む。SA・PA・料金所・`noExit` は飛ばす））で「○○IC まで道なり」と距離（施設の `distanceM`。1 秒ごとに更新、10m 単位）。それ以外は「道なりに進む」（到着予定が分かれば「・20:56 着」）。矢印は文から（「道なり」→ まっすぐ）。次の案内の通知が来たらそれに替わる。スマホだけで案内しているときの「実行中」の通知（数秒ごとに出し直される）では使わない。
+    - 「0 m」の案内（`MIN_DIST_M` 未満）: 出発のときの方角の案内（`NavFollow.isHeadingStep`：「東に進む」「国道1号を北西に進む」「Head east」）は距離なしで `NO_DIST_STALE_M`（800m）、ほかの案内は「いまがその地点」（`atPoint`）で `PASSED_M`（150m）走ったら古い。
+    - 目的地（「目的地」「到着」）の案内のまま古くなったら、道なりにせず消す（`destinationStep`）。
+    - 残りの距離を減らす車の速さは、`EngineHost.latest` が 10 秒以内（`SNAPSHOT_FRESH_MS`。`wallTimeMs` で判断）のときだけ（`latest` はエンジンが止まっても残るので、v2.23.2 までは古い速さで減らし続けることがあった）。
+    - 確認用: 「最後に受け取ったナビの通知」の「ナビ中」に、道なりの表示を出しているか（`following`・`followText`）。記録（30 件）の判断に「案内地点を過ぎました（次の案内が来るまで「…」を出します）」。テストは `NavFollowTest`。
+    - 一般道で次に曲がる場所までの距離は、通知が来ない限り分からない（地図データは高速道路と主要バイパスだけ）。
   - このアプリは Android Auto の `NavigationManager.navigationStarted()` を呼びません（呼ぶと、ナビ中のほかのアプリ（Google マップ）のナビが止められる可能性がある）。ナビ連携のため、今後も呼ばないでください。
   - **音楽の画面の案内の帯（v2.6）**：`NavNotifications` が読んだ案内を `com.example.spectrum.Guidance` に入れ（`Prefs.navBanner`。経路合わせ `Prefs.navSync` とは別にオン・オフ）、`PlayerRenderer` がスペアナの区画の上を帯にして描きます（`guideSplit`・`drawGuidance`。一般道でも、スマホ・車の両方）。矢印は通知の大きなアイコン（1 色の図形なら白くする `maneuverIcon`）、無ければ案内の文から `Guidance.arrowFor` で推定して描く。帯のタップはスマホだけ、案内を出しているナビのアプリを開く（`PlayerView.onGuideTap` → `NavNotifications.openNavApp`）。`NavNotifications.install` はエンジンの起動・`MainActivity`・`HighwayCarAppService` のどこから呼んでもよい（エンジンが動いていなくても帯を出すため）。
 - **再生位置のバー（v2.14）**：スマホはバーに触れたら指に合わせて動かし（`PlayerView` → `PlayerRenderer.isSeekAt` / `scrubTo` / `endScrub`。動かしている間は丸いつまみと、上に移る先の時刻の吹き出し）、離した位置へ `NowPlaying.seekToFraction`。v2.13 までは離したときだけ位置が変わっていた。`seekToFraction` は移る先（`pendingSeekMs`）を覚え、音楽アプリが新しい位置を知らせる（`PlaybackState.lastPositionUpdateTime` が新しくなる）まで最大 2 秒はその位置を表示する（一瞬前の位置に戻って見えないように）。車の画面はタップで移る（引きずりの開始位置が分からないため）。
@@ -132,6 +139,15 @@
 - **Android Auto の切断後の常駐（v2.15）**：`HighwaySession.onDestroy`（最後の接続が終わったとき）→ `CarAutoStop.onCarDisconnected`。判定時間（`Prefs.carStopAfter`：3 分・10 分・終了しない）たっても、車がつながり直さず、スマホの画面（`AppPresence.phoneVisible`。Activity の数を数える）でも開いていなければ、`TrackingService.stop` とエンジンの停止。判定は `core` の `DisconnectPolicy`（高速道路を 20km/h 以上で走行中は待つ）。時間は、メインスレッドのタイマー・エンジンの状態が届くたび（`TrackingService` の `listener`）・アラーム（`setAndAllowWhileIdle`。`TrackingService` が受信）の 3 通りで確かめる（スマホが眠るとタイマーが進まないため）。車のメニューの電源のボタンは `CarAutoStop.exitRequested` を立ててから `finishCarApp()`（すぐ止める）。確認用：開発者向け設定の「接続が切れたあとの終了（確認用）」。
 - **再生ボタン（v2.11）**：`NowPlaying.playPause` の再生は `requestPlay`：送ったあと 0.7 秒で再生が始まったか確かめ（`playingNow`：覚えているセッション・`MediaTracker.anyPlaying`・`AudioManager.isMusicActive`）、始まっていなければ ① `MediaTracker.pick` して送り直す＋メディアキーの PLAY → ② 通知の「再生」ボタン（`MediaListenerService.pressPlayAction`。名前で「再生」を探し「一時停止」は押さない）→ ③ `MediaResumer.play(resumeOnly = true)`。どれも「再生」だけ（切り替えを送らない）。一時停止を押したら `playRequest` を進めて確かめをやめる。`MediaTracker` はセッションが終わったら通知の控え（`notifControllers`）からも外す。利用者の報告：一時停止してしばらくたつと再生ボタンが効かない（曲情報は出たまま、通知からは再生できる）。
 - **電池**：`PowerPolicy` が GPS の間隔とセンサーの ON/OFF を決めます（高速道路上・近く・デモ・設定で節約オフのときは常に毎秒）。
+- **位置と速度（v2.24）**：利用者の報告「開けた場所でも GPS 受信と推測航法が 1 秒ごとに切り替わり続ける。GPS か車速信号で安定して速度を出して。電池の消費が増える制御は入れずに」。原因は、測位の古さを**測位した時刻**（`GpsFix.timeNanos` = `loc.elapsedRealtimeNanos`）から数えていたこと（スマホに届くのは 1〜1.5 秒あと。1Hz でも届く直前に `drStartAfterSec` 2.2 秒を超えた）。`onVehicleLocation` も測位した時刻で比べていて、車の GPS は 3 回に 1 回しか使われなかった。いまは:
+  - `GpsFix.receivedNanos`（`LocationInput.toFix` が受け取った時刻を入れる）・`fromVehicle`。`engine/GpsReception` が、届いた時刻・届く間隔（`intervalSec`）・遅れ（スマホの測位だけ。`latencySec`）を数える。途切れた（`lost`）とみなすのは、最後のよい測位が届いてから `timeoutSec`（間隔 × 2 ＋ 0.6 秒、2.6〜6 秒。`EngineConfig.drStartAfterSec` 2.6 が下限）を過ぎたとき。エンジンの tick が止まっていた（前回の tick から 1 秒以上かつ普段の 3 倍以上あいた `stalled`）ときは数えない（`stallSkips`）。
+  - 推測航法は `gpsReception.update` が lost のときだけ始める。表示（`HighwaySnapshot.deadReckoning`・方位の「ジャイロ」）は lost が 1 秒（`DR_SHOW_AFTER_SEC`）続いてから。速度の出どころ（車速信号・GPS・推定）の表示は 3 秒（`SPEED_SOURCE_HOLD_NS`）続いてから切り替える（`stableSpeedSource`）。
+  - `SpeedFilter`：速度の履歴（80ms ごと 48 件）を持ち、遅れて届いた GPS の速度は**測位した時刻の速度**と比べて直す（`updateSpeed(..., measuredAt)`。位置から出した速度は 2 点の中ほどの時刻）。車速信号が新しく（`VehicleState.speedFresh`。古いとみなす時間は届く間隔 × 3 ＋ 0.5 秒、1.5〜5 秒）、倍率を 30 秒以上学んだら、GPS の速度の σ を 3 倍 ＋ 0.5 にする（車速信号が主）。倍率の学習は、GPS の速度が落ち着いている（0.5〜2.5 秒の間の変化が 0.3 m/s² 未満）ときだけ。車両ジャイロの新しさ（`VehicleYawCalibrator.fresh`）も届く間隔から決める。
+  - 車の GPS（`onVehicleLocation`）は、スマホの測位が `timeoutSec` 届いていなければいつも使う（`phoneStale`）。
+  - **GPS の間隔・センサーの使い方（`PowerPolicy`）は変えていない**（電池は増えない。届いた測位の扱いだけ）。
+  - 状態の表示（`PanelRenderer.drawChips`）：「GPS ±」は `gpsAgeSec` が 8 秒未満の間（推測航法に入るまで）。車の GPS なら「車の GPS ±」（`HighwaySnapshot.gpsFromVehicle`）。
+  - 確認用：開発者向け設定の「位置と速度（確認用）」（`EngineHost.positionReport` → `HighwayEngine.positionReport`：GPS の状態・間隔と遅れ・途切れたとみなす時間と回数・止まっていた tick・測位の数・最後の測位・車速信号の間隔と数・速度と出どころ・遅れの補正、衛星の数・電池の節約の段階）。まだ切り替わると言われたら、その場面のコピーをもらう。
+  - テストは `GpsStabilityTest`（`TraceSimulator` の `SimParams.gpsLatencySec`・`gpsLatencyJitterSec`・`vehicleSpeedJitterSec` で遅れ・揺らぎを作る。既定 0 で、ほかのテストの入力は変わらない）。1.3 ± 0.45 秒の遅れで、直す前の決まりなら 1,600 回以上の tick が「途切れた」になる入力で 0 回。
 - **更新と設定の引き継ぎ（v2.19）**：利用者の指示「Play ストアで公開するので、Play ストアと APK のどちらで入れて更新しても、API キー・オービスのファイル・Shizuku の権限・スペアナなどの設定が引き継がれるように」。
   - 保存場所：設定は SharedPreferences の `highway_mode`（`Prefs`。API キー `traffic_key_<取得元>` もここ）と `spectrum`（`SpectrumStyle`・`ShizukuHelper`・`MediaResumer` など）、登録したオービスは `files/user_cameras.csv`（`UserCameraStore`）。地図データ（`files/hwdb`）・キャッシュ（`files/tiles`）・`spectrum_audio_sessions` は端末ごと。**同じアプリ ID・同じ署名の更新では全部残る**。消えるのはアンインストール（Play ストアの版はアプリ署名鍵、build-app の APK はアップロード鍵で署名されるので、両者の切り替えはアンインストールが要る）。
   - ①自動バックアップ：`android:allowBackup="true"`（v2.18 までは false）、`res/xml/backup_rules.xml`（Android 11 以前）・`data_extraction_rules.xml`（12 以降。クラウドと機種変更の移行）で、上の 2 つの設定ファイルと `user_cameras.csv` だけを入れる（ほかは入れない）。**端末内に新しく保存するものを増やしたら、ここに入れるか決める**。
@@ -163,11 +179,18 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.23.2 時点で 122 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.24.0 時点で 135 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **元データの取得（v2.23.1）**：2026-11-22・11-30 の定期実行が、Geofabrik（`download.geofabrik.de`）につながらずに失敗した（curl の exit 7。`--retry` は既定では接続の失敗を再試行しない）。いまは `--retry-all-errors`（6 回・60 秒おき）で再試行し、取れなければ予備の OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。**この作業環境からは確かめられていない URL**）から取る。500MB より小さいファイルは使わない。まだ失敗するときは、実行の記録の「取得:」「取得元:」の行を見る。
 - **IC の入口側（v2.17。`FacilityExtractor.resolveEntrances`）**：利用者の報告「バイパスで、IC の出口を過ぎて消えたあと、同じ IC の合流側（下道からの入口）をもう一度 IC として表示した」。原因は OSM の IC の名前の付いた分岐ノードが入口の合流点にもある（「○○IC」「○○IC入口」。`FacilityNameParser` は「入口」を外して同じ IC として読む）こと。IC・SIC の地点ごとに、60m（`Params.rampNearDist`）以内の頂点に本線から出るランプがあれば出口、合流するランプだけなら入口、どちらも無ければ名前の「出口」「入口」（`Parsed.entryWord`）で決め、入口・不明の地点は、同じ車線の前後 3km（`entrancePairDist`。`walkRoad`）に同じ IC の出口があれば消す（入口の地点は、不明の地点（出口の分岐ノードが分岐から離れて登録されたもの）も出口とみなす）。入口だけなら「出口なし」の写し（id + "e"）にする。エンジンでも、通過した IC（いちばん近い前方の IC が一覧から消え、その位置を走り過ぎた）と同じ種別・名前の IC を、同じ向き（90° 以内）で 3km（`REPASS_SUPPRESS_M`）走るまで出さない（`passedIcs`・`notePassedIc`）。テストは `IcEntranceTest`（直す前のコードでは「豊川IC→見附IC→豊川IC→…」と繰り返し出ることを確かめた）。
+- **SA・PA・JCT の判定（v2.24。`FacilityExtractor`・`FacilityNameParser`）**：利用者の報告「IC はほぼ問題ないが、一般道の店舗が SA になる」「JCT の表示で IC がすべて同じ名前で埋まる」。判定は端末の中で地図データ（OSM の生データ）から行う（`GraphBuilder.build` → `FacilityExtractor.attach`）ので、地図データの作り直しは要らない。いまの決まり:
+  - 区域（`highway=services` / `rest_area`）を名前で `AreaKind` に分ける（SAPA：○○SA・○○PA・ハイウェイオアシス／MICHI：道の駅／OTHER：そのほかの名前（トラックステーション・ドライブイン・駐車場・店）／UNNAMED）。SA・PA は ①その車線から分かれるランプが区域に入る ②区域が本線のすぐ左側 ③区域が本線にかかっている のどれかで、その向きの施設。道の駅・そのほかは、ランプがその区域で終わる（本線から直接入れる）ときと、バイパスのすぐ左側にあるときだけ（道の駅は `FacilityType.MICHINOEKI`、バッジ「道の駅」。`isRestArea` に入る）。名前の無い区域・SA の中の店などは、`aliasDist`（600m）以内の SA・PA の一部（設備はその SA・PA に入れる）で、別の施設にしない。
+  - ランプと区域の関係は `touchLevel`（`TOUCH_ENTER`：区域の中で終わる・すぐそばで行き止まり／`TOUCH_PASS`：中を通り抜ける／`TOUCH_NEAR`：すぐそばを通る）で、いちばん強い関係の区域だけを使う（`rampAnchors`。ランプを戻りながら調べるとき、ほかの区域を通り抜けたらそこで止める `passesOtherArea`、U ターンの向きのランプ `uTurnRamp` は使わない）。片方の車線だけの区域（名前に「上り」「下り」・反対側に同じ名前の区域。`AreaInfo.neighbors`・`oneSided()`）は、対面通行の道路では左側の向きだけ（`wrongSideSpot`・`restSpots`）。
+  - 出口の解析（`analyzeExit`）は、区域に入った（`touchedSapa`）と通り抜けた（`passedSapa`）を分ける。同じ本線へ戻るだけのランプ（SA・PA の出入口・並行する車線。`rejoinSearchDist` 4.5km まで本線をたどる）は JCT・出口にしない。推定出口（`addInferredExits`）も U ターンの向きは使わない。
+  - 名前の無い分岐の名前（`fallbackName`）：近くの名称つき分岐から借りるのは**種類の合うものだけ**（IC は IC・スマート IC・種別の無い名前、JCT は JCT、SA・PA は SA・PA）で、距離は `borrowLimit`（同じ道路の反対車線 1.5km、同じ向き 1km、それ以外 400m。1.5km より遠いと隣の出口に同じ名前が付いた。升形IC）。v2.23 までは IC が近くの JCT の名前と種別をそのまま借りて、JCT の近くに同じ名前が並んだ。名前の手がかりの無い出口（v2.23 までの「出口」）は出さない。
+  - 名前（`FacilityNameParser`）：まとめた名前（「浜松SA、スマートIC」「増穂IC・PA（上り）」「かつらぎ西PA/IC」「名和PA;道の駅大山 恵みの里」）は `parseParts` で分ける（出口を主にし、SA・PA は別の施設として並べる。id の末尾 `r`）。種別だけの部品（「スマートIC」）は前の名前を使う（`bareType`）。「○○スマート」は SIC（v2.23 までは「スマート」という名前の IC と読んでいた）。`restKey`（「ヶ」「ケ」・「之」「の」・空白をそろえる）で同じ休憩施設を見分け、`RouteAhead.addFacility` は 3km 以内の同じ `restKey` の SA・PA・道の駅を 1 つにする（SA と PA の違いも同じとみなす）。
+  - 確かめ方：作業用フォルダで全国の地図データの全区域・全分岐を判定して一覧にし、直す前と比べた（SA・PA 1,964 件。直ったもの: 升形IC の名前の取り違え・反対車線の増穂PA・占冠・和田山・朝来・西山・山形PA の重複など。「浜松スマートIC と浜松SA」のような、まとめた名前を分けた組は意図どおり）。テストは `RestAreaJudgeTest`（合成した道路網。本線の脇の道の駅・ドライブイン、名前の無い区域、反対車線の SA の区域を通り抜けるスマート IC のランプ、片方の車線にだけ分岐ノードのある JCT、対面通行の道路の SA）。
 - **主要バイパスの判定（v2.15 で作り直し。`core/graph/BypassClassifier`）**：利用者の報告「バイパスでない一般道が、5km 先のバイパスの IC の延長として対象になった」（国道 23 号の名四国道）。いまの決まり：①信号・横断歩道・踏切のノード（`OsmDataSet.barrierNodes`。データ作成ツールの `OsmXmlLoader`・Overpass の取得の両方で読む）と、国道どうしの平面交差を「区切り」にする（反対車線にも写し、ウェイの途中なら分ける `prepare`）、②IC の間（10km 以内）・前後 1.5km を候補にする（区切りはまたがない）、③区切り無しでつながったひと続きの区間に、出口の IC が 2 か所以上・長さ 3km 以上のときだけ採用、④自動車専用・有料の区間どうしの間（道のりが両端の距離の 1.3 倍＋300m 以内。峠の旧道を除くため）と、そこから続く IC のある区間は採用。
   - 判定を変えたら、**確認用のワークフロー check-bypass**（`.github/workflows/check-bypass.yml`。`claude/**` のブランチで判定・datatool を変えて push すると自動で動く。全国のデータで判定して一覧を出すだけで、公開はしない）の結果を見る。一覧は記録（ログ）の最後に、名前ごとにまとめて出る（`BypassClassifier.summary`）。この作業環境からは記録のファイルを直接取れない（保存先のホストが許可されていない）ので、GitHub の MCP の `get_job_logs`（`return_content: true`・`tail_lines` は 170 くらい）で読む。細かい一覧は Artifacts の `bypass-report`。
   - v2.15 の確認結果（2026-11-12 の全国データ）：信号・横断歩道・踏切は約 10.3 万か所、採用 93 区間・921km（上下線を別々に数えた合計）。名四国道は対象外、名豊道路（151km・IC 36）・衣浦豊田道路・静清バイパス・新潟の各バイパスなどは採用。IC が 1 か所以下しか登録されていないバイパス（松永道路・豊田南バイパスなど）は対象外（表示する IC が無いので、そのままにしている）。
@@ -187,9 +210,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.23.2 時点）
+## 実機で未確認の点（v2.24.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.24 で入れたもの:
+
+- ナビの帯: Android Auto で Google マップが案内中、曲がったあとの長い直進で、高速道路では「○○IC まで道なり」と距離（ハイウェイの一覧と同じ）、一般道では「道なりに進む・到着予定」が出るか。Google マップが次の案内（曲がる場所・分岐・出口）の通知を出したときに替わるか（曲がる場所が近づいても通知が来ないなら、道なりの表示のまま曲がる場所を過ぎてしまう。そのときは「最近受け取ったナビの通知（30 件）」のコピーをもらう）。目的地に着いたら消えるか。
+- GPS と推測航法: 開けた場所で 1 秒ごとの入れ替わりが無くなったか。トンネルに入ったら約 3〜6 秒で推測航法になり、出たらすぐ GPS に戻るか（測位の間隔による）。車速信号がある車で速度の出どころが「車速信号」のまま安定するか。車の GPS を使っているときの「車の GPS ±」の表示。「位置と速度（確認用）」の内容（測位の届く間隔・遅れ。端末ごとに違う）。電池の減り方が変わっていないか。
+- SA・PA・JCT: 一般道の店・駐車場・道の駅が SA・PA として出なくなったか（本線から直接入れる道の駅・バイパス沿いの道の駅は「道の駅」で出る）。JCT の近くの IC に JCT の名前が並ばなくなったか。いつも通る SA・PA・IC・JCT が消えていないか（名前の無い分岐の名前を借りる距離を短くしたので、名前の手がかりの無い出口は出なくなった）。まとめた名前（「○○SA・スマートIC」など）の SA・PA とスマート IC が別々に出るか。
 
 v2.23.2 で入れたもの:
 

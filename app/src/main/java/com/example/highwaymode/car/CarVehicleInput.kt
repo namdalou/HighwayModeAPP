@@ -82,7 +82,7 @@ class CarVehicleInput(private val carContext: CarContext) {
 
     private val locationListener = OnCarDataAvailableListener<CarHardwareLocation> { d ->
         val loc = d.location.okValue() ?: return@OnCarDataAvailableListener
-        EngineHost.onVehicleLocation(LocationInput.toFix(loc))
+        EngineHost.onVehicleLocation(LocationInput.toFix(loc, fromVehicle = true))
     }
 
     private fun <T> CarValue<T>.okValue(): T? = if (status == CarValue.STATUS_SUCCESS) value else null

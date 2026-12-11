@@ -30,6 +30,15 @@ class VehicleState {
     /** 倍率の学習量 [s] */
     var scaleLearnedSec = 0.0
         private set
+    /**
+     * 車速信号の届く間隔の平均 [s]（v2.24）。車種・Android Auto によって 0.1〜1 秒ほどで、
+     * 値が変わったときだけ届く車もある。新しいとみなす時間（[freshLimitSec]）をこれに合わせる
+     */
+    var speedIntervalSec = 0.3
+        private set
+    /** 受け取った車速信号の数（確認用） */
+    var speedSamples = 0
+        private set
 
     // ---- ETC・燃料
     var tollCard = TollCardState.UNKNOWN
@@ -53,10 +62,21 @@ class VehicleState {
         }
         speedIsRaw = isRaw
         speedMs = v
+        if (speedT != Long.MIN_VALUE && t > speedT) {
+            val dt = (t - speedT) * 1e-9
+            if (dt in 0.02..5.0) speedIntervalSec += (dt - speedIntervalSec) * 0.1
+        }
         speedT = t
+        speedSamples++
     }
 
-    fun speedFresh(t: Long, maxAgeSec: Double = 1.5): Boolean =
+    /**
+     * 車速信号を新しいとみなす時間 [s]（v2.24）: 届く間隔の 3 倍 + 0.5 秒（1.5〜5 秒）。
+     * v2.23 までは 1.5 秒で決めていて、1 秒ほどの間隔で届く車では「車速信号」と「GPS」が入れ替わっていた
+     */
+    val freshLimitSec: Double get() = (speedIntervalSec * 3.0 + 0.5).coerceIn(1.5, 5.0)
+
+    fun speedFresh(t: Long, maxAgeSec: Double = freshLimitSec): Boolean =
         speedT != Long.MIN_VALUE && (t - speedT) * 1e-9 <= maxAgeSec && !speedMs.isNaN()
 
     /** 補正後の車速 [m/s] */
@@ -81,6 +101,7 @@ class VehicleState {
     fun reset() {
         speedT = Long.MIN_VALUE
         speedMs = Double.NaN
+        speedIntervalSec = 0.3
         tollCard = TollCardState.UNKNOWN
         tollCardKnown = false
         rangeRemainingM = null
@@ -120,11 +141,18 @@ class VehicleYawCalibrator {
 
     val active: Boolean get() = axis >= 0
 
-    fun fresh(t: Long): Boolean = lastSampleT != Long.MIN_VALUE && (t - lastSampleT) * 1e-9 < 0.5
+    /** 届く間隔の平均 [s]（v2.24。新しいとみなす時間を合わせる） */
+    var intervalSec = 0.1
+        private set
+
+    /** 新しい（届く間隔の 3 倍 + 0.2 秒、0.5〜2 秒。v2.23 までは 0.5 秒で決めていた） */
+    fun fresh(t: Long): Boolean =
+        lastSampleT != Long.MIN_VALUE && (t - lastSampleT) * 1e-9 < (intervalSec * 3.0 + 0.2).coerceIn(0.5, 2.0)
 
     /** @return 確定していれば方位変化率（時計回り正）[rad/s] */
     fun onSample(t: Long, x: Double, y: Double, z: Double): Double? {
         val dt = if (lastT == Long.MIN_VALUE) 0.0 else (t - lastT) * 1e-9
+        if (dt in 0.005..2.0) intervalSec += (dt - intervalSec) * 0.1
         lastT = t
         lastSampleT = t
         last[0] = x; last[1] = y; last[2] = z
@@ -205,5 +233,6 @@ class VehicleYawCalibrator {
         axis = -1
         lastT = Long.MIN_VALUE
         lastSampleT = Long.MIN_VALUE
+        intervalSec = 0.1
     }
 }

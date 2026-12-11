@@ -218,6 +218,12 @@ class DevSettingsActivity : Activity() {
             )
         }
 
+        // ---- 位置と速度（確認用。v2.24）
+        val ps = ui.section(c, "位置と速度（確認用）", "GPS と推測航法が入れ替わる・速度がおかしいときは、走行中にここの内容をコピーして送ってください（測位の届く間隔と遅れ、車速信号の届き方が分かります）。")
+        ui.actionRow(ps, "GPS と車速の受け取り", "測位の届く間隔と遅れ・推測航法に入った回数・車の GPS・車速信号の届き方・速度の出どころ") {
+            showPositionDebug()
+        }
+
         // ---- 地図データ（詳細）
         val md = ui.section(c, "地図データ（詳細）")
         val info = ui.infoRow(md, "端末内の地図データ", "読み込み中…")
@@ -338,6 +344,26 @@ class DevSettingsActivity : Activity() {
             .show()
     }
 
+    /** GPS と車速の受け取りの様子（確認用。v2.24） */
+    private fun showPositionDebug() {
+        EngineHost.positionReport { lines ->
+            if (isFinishing || isDestroyed) return@positionReport
+            val msg = if (lines.isEmpty()) "ハイウェイモードが動いていません（位置情報の許可が必要です）"
+            else lines.joinToString("\n") { "・$it" }
+            AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
+                .setTitle("位置と速度（確認用）")
+                .setMessage(msg)
+                .setPositiveButton("閉じる", null)
+                .setNeutralButton("コピー") { _, _ ->
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("位置と速度", msg))
+                    toast("コピーしました")
+                }
+                .setNegativeButton("更新") { _, _ -> showPositionDebug() }
+                .show()
+        }
+    }
+
     /** 渋滞情報の取得・照合の様子（確認用。v2.23） */
     private fun showTrafficDebug() {
         val s = EngineHost.latest
@@ -383,6 +409,7 @@ class DevSettingsActivity : Activity() {
             append("ナビ中: ").append(
                 when {
                     !NavNotifications.active -> "いいえ"
+                    NavNotifications.following -> "はい（案内地点を過ぎたので、次の案内が来るまで「${NavNotifications.followText ?: "道なり"}」を出している）"
                     NavNotifications.held -> "はい（案内の通知は消えたが、最後の案内を出し続けている）"
                     NavNotifications.statusOnly -> "はい（目的地だけ。次の案内は通知に無い）"
                     else -> "はい"

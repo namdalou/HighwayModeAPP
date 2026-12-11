@@ -16,6 +16,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import com.example.highwaymode.core.engine.HighwaySnapshot
+import com.example.highwaymode.core.route.NavFollow
 import com.example.highwaymode.core.route.NavText
 import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.engine.EngineHost
@@ -47,6 +49,13 @@ import com.example.spectrum.NotificationHooks
  *    車・腕時計向けの拡張、ヘッドアップ表示の独自の表示、ロック画面用の文字（ほかに文字が無いとき）。
  *  - 案内の通知が消えても、すぐには消さない（[CLEAR_AFTER_MS]。曲がるたびに出し直すアプリのため）。
  *  - 確認用に、最近受け取った通知を [RECENT_MAX] 件まで覚える（開発者向け設定。どの通知に何が入っているかを確かめる）。
+ *
+ * v2.24 から（利用者の報告: Google マップで案内中、数 km の直進の間は「案内中」とだけ出て、残りの距離も出ない。
+ * Google マップに切り替えて戻ると「○○まで直進」と距離が出た）:
+ *  - 案内地点を過ぎても次の案内の通知が来ないときは、「案内中」ではなく、次の案内が来るまで道なりの表示にする
+ *    （[NavFollow]: 高速道路では「○○IC まで道なり」と次の JCT・IC までの道のり、一般道では「道なりに進む」と到着予定）。
+ *  - 「0 m」の案内は、出発のときの「東に進む」なら距離なし（どこまで進むか分からない）、曲がる案内ならいまがその地点として扱う。
+ *  - 残りの距離を減らすのに使う車の速さは、エンジンの新しい状態だけ（エンジンが止まったあとの古い速さで減らし続けない）。
  *
  * 通知へのアクセス（曲情報と同じ許可）を使う。カーナビのアプリは案内を通知の文字欄ではなく独自の表示（RemoteViews）で
  * 出すことがあるので、その表示も組み立てて文字を集める。読み取った内容は端末の中だけで使い、保存・送信しない。
@@ -82,10 +91,12 @@ object NavNotifications {
     private const val CLEAR_AFTER_MS = 6000L
     /** 案内を出し続けているときなどの、帯の更新の間隔（残りの距離を自分の車の速さで減らす） */
     private const val TICK_MS = 1000L
-    /** 案内地点をこれだけ過ぎたら、その案内は古い（「案内中」の表示に替える）[m] */
+    /** 案内地点をこれだけ過ぎたら、その案内は古い（次の案内が来るまで道なりの表示に替える）[m] */
     private const val PASSED_M = 150.0
-    /** 距離の無い案内（「東に進む」など）を出し続けたまま、これだけ走ったら「案内中」の表示に替える [m] */
+    /** 距離の無い案内（「東に進む」など）を出し続けたまま、これだけ走ったら道なりの表示に替える [m] */
     private const val NO_DIST_STALE_M = 800.0
+    /** エンジンの状態がこれより古ければ使わない（エンジンが止まったあとの速さで残りの距離を減らし続けないように）[ms] */
+    private const val SNAPSHOT_FRESH_MS = 10_000L
     /** これより短い距離は「距離なし」とみなす（Android Auto の案内の「0 m」など）[m] */
     private const val MIN_DIST_M = 5.0
     /** 到着予定時刻が分からないとき、新しい案内が来ないまま出し続ける上限 */
@@ -153,6 +164,19 @@ object NavNotifications {
     /** 目的地だけの案内（次の案内を通知に出さないナビのアプリ。Yahoo!カーナビなど。v2.23.2） */
     @Volatile
     var statusOnly = false
+        private set
+
+    /**
+     * 案内地点を過ぎて次の案内が来ないので、道なりの表示（「○○IC まで道なり」など。[NavFollow]）を出している（v2.24）。
+     * 確認用の表示に使う
+     */
+    @Volatile
+    var following = false
+        private set
+
+    /** 確認用: 道なりの表示の文（出していなければ null） */
+    @Volatile
+    var followText: String? = null
         private set
 
     /** 案内の距離を読んでから走った距離 [m]（車の速さを足していく） */
@@ -231,6 +255,11 @@ object NavNotifications {
     private var ticking = false
     /** 出し続けている案内が古くなったことを、もう知らせた（エンジンの経路合わせから外した） */
     private var staleNoted = false
+    /**
+     * 「0 m」の曲がる案内（いまがその地点）。案内地点を [PASSED_M] 過ぎたら古いとみなす（v2.24。
+     * 出発のときの「東に進む」の「0 m」は、どこまで進むか分からないので距離なしとして扱う）
+     */
+    private var atPoint = false
 
     /** 通知の受け取り口に登録し、いま出ているナビの通知を読む（アプリ・車の画面・エンジンの起動時に呼ぶ。何度呼んでもよい） */
     fun install(ctx: Context) {
@@ -357,6 +386,9 @@ object NavNotifications {
         active = false
         held = false
         statusOnly = false
+        following = false
+        followText = null
+        atPoint = false
         activeKey = null
         lastText = null
         lastDistanceM = null
@@ -422,18 +454,21 @@ object NavNotifications {
             val now = SystemClock.elapsedRealtime()
             val dt = ((now - lastTickMs) / 1000.0).coerceIn(0.0, 5.0)
             lastTickMs = now
-            val v = EngineHost.latest?.speedKmh?.let { it / 3.6 } ?: 0.0
+            val v = freshSnapshot()?.speedKmh?.let { it / 3.6 } ?: 0.0
             if (v > 0.3) traveledM += v * dt
             if (held) checkHold(now)
+            // 目的地の案内のまま、その地点を過ぎた: ナビは終わった（道なりの表示にしない）
+            if (active && followMode() && destinationStep()) clear("目的地を過ぎた")
             if (!active) {
                 ticking = false
                 return
             }
-            if (held && stale() && !staleNoted) {
-                // 案内地点を過ぎた: 古い案内でハイウェイの一覧を合わせ続けないようにする（帯は「案内中」と到着予定にする）
+            if (followMode() && !staleNoted) {
+                // 案内地点を過ぎた: 古い案内でハイウェイの一覧を合わせ続けないようにする。
+                // 帯は、次の案内が来るまで道なりの表示（「○○IC まで道なり」など）にする（v2.23.2 までは「案内中」だけ）
                 staleNoted = true
                 EngineHost.setNavInstruction(null, null)
-                event("案内地点を過ぎました（次の案内を待っています）")
+                event("案内地点を過ぎました（次の案内が来るまで「${followBanner().text}」を出します）")
             }
             refreshBanner()
             handler().postDelayed(this, TICK_MS)
@@ -452,47 +487,78 @@ object NavNotifications {
     /** 案内地点までの残りの距離 [m]（距離の分からない案内は null） */
     private fun remainingM(): Double? = lastDistanceM?.let { it - traveledM }
 
-    /** 出し続けている案内が古くなった（案内地点を過ぎた・距離の無い案内のまま長く走った） */
+    /** 出し続けている案内が古くなった（案内地点を過ぎた・「0 m」の曲がる案内から離れた・距離の無い案内のまま長く走った） */
     private fun stale(): Boolean {
         val r = remainingM()
-        return if (r != null) r < -PASSED_M else traveledM > NO_DIST_STALE_M
+        return when {
+            r != null -> r < -PASSED_M
+            atPoint -> traveledM > PASSED_M
+            else -> traveledM > NO_DIST_STALE_M
+        }
     }
+
+    /**
+     * 道なりの表示にするか: 案内の通知が消えて出し続けている（[held]）か、すぐ消える案内の通知（Android Auto 用・実行中でない）で、
+     * その案内が古くなった。スマホで案内しているときの「実行中」の通知は、ナビのアプリが数秒ごとに出し直すので使わない
+     */
+    private fun followMode(): Boolean = active && !statusOnly && (held || activeTransient) && stale()
+
+    /** 目的地（到着）の案内 */
+    private fun destinationStep(): Boolean = lastText?.let { it.contains("目的地") || it.contains("到着") } == true
+
+    /** エンジンの新しい状態（[SNAPSHOT_FRESH_MS] より古い・エンジンが動いていなければ null） */
+    private fun freshSnapshot(): HighwaySnapshot? {
+        val s = EngineHost.latest ?: return null
+        return if (Math.abs(System.currentTimeMillis() - s.wallTimeMs) < SNAPSHOT_FRESH_MS) s else null
+    }
+
+    /** 到着予定時刻の表示（「20:56 着」。分からなければ null） */
+    private fun etaText(): String? {
+        val eta = etaWallMs
+        return if (eta > 0L) java.text.SimpleDateFormat("H:mm", java.util.Locale.JAPAN).format(java.util.Date(eta)) + " 着" else null
+    }
+
+    /** 案内地点を過ぎて、次の案内が来るまでの表示（「○○IC まで道なり」「道なりに進む・20:56 着」。v2.24） */
+    private fun followBanner(): NavFollow.Banner = NavFollow.banner(freshSnapshot(), etaText())
 
     /** 出し続けるのをやめるか（到着予定時刻を過ぎた・目的地を過ぎた・車とのつながりが切れた・長く新しい案内が来ない） */
     private fun checkHold(now: Long) {
         if (EngineHost.carConnected) carLostAtMs = 0L
         else if (carLostAtMs == 0L) carLostAtMs = now
-        val text = lastText ?: ""
         val r = remainingM()
         val why = when {
             etaWallMs > 0L && System.currentTimeMillis() > etaWallMs + HOLD_AFTER_ETA_MS -> "到着予定時刻を過ぎた"
             etaWallMs == 0L && now - activeReadAt > HOLD_MAX_MS -> "新しい案内が長く来ない"
-            (text.contains("目的地") || text.contains("到着")) && r != null && r < -100.0 -> "目的地を過ぎた"
+            destinationStep() && ((r != null && r < -100.0) || (atPoint && traveledM > 100.0)) -> "目的地を過ぎた"
             carLostAtMs != 0L && now - carLostAtMs > HOLD_AFTER_CAR_MS -> "車とのつながりが切れた"
             else -> null
         }
         if (why != null) clear(why)
     }
 
-    /** 帯の表示を更新する（出し続けている案内が古くなったら「案内中」と到着予定にする） */
+    /**
+     * 帯の表示を更新する。出し続けている案内が古くなったら、次の案内が来るまで道なりの表示にする
+     * （v2.23.2 までは「案内中・20:56 着」とだけ出していた）
+     */
     private fun refreshBanner() {
         val ctx = appCtx ?: return
-        if (statusOnly || !Prefs(ctx).navBanner) return
+        if (statusOnly) return
+        val follow = followMode()
+        val b = if (follow) followBanner() else null
+        following = follow
+        followText = b?.text
+        if (!Prefs(ctx).navBanner) return
         val text = lastText ?: return
-        if (held && stale()) {
-            Guidance.set(holdingText(), null, null, activeName)
+        if (b != null) {
+            // 矢印は文から（「道なり」→ まっすぐ）。距離は 10m 単位
+            Guidance.set(b.text, b.distanceM?.let { round10(it) }, null, activeName)
         } else {
             // 残りの距離は 10m 単位（細かく変えて描き直しが増えないように）
-            val r = remainingM()?.let { Math.round(it.coerceAtLeast(0.0) / 10.0) * 10.0 }
-            Guidance.set(text, r, activeIcon, activeName)
+            Guidance.set(text, remainingM()?.let { round10(it) }, activeIcon, activeName)
         }
     }
 
-    /** 案内地点を過ぎて、次の案内が来るまでの表示（「案内中・20:56 着」） */
-    private fun holdingText(): String {
-        val eta = etaWallMs
-        return if (eta > 0L) "案内中・" + java.text.SimpleDateFormat("H:mm", java.util.Locale.JAPAN).format(java.util.Date(eta)) + " 着" else "案内中"
-    }
+    private fun round10(m: Double): Double = Math.round(m.coerceAtLeast(0.0) / 10.0) * 10.0
 
     /** 通知の「20:56 着」を時刻にする（日付をまたぐときは翌日） */
     private fun etaWall(hm: IntArray): Long {
@@ -593,8 +659,13 @@ object NavNotifications {
         // 実行中でない通知・Android Auto 用の案内の通知は、消えても案内は続いている（出してすぐ消す通知があるため）
         activeTransient = !ongoing || pieces.any { it.first.startsWith("car:") }
         lastText = parsed.instruction
-        // 「0 m」（Android Auto の「東に進む」など）は距離なしとして扱う
-        lastDistanceM = parsed.distanceM?.takeIf { it >= MIN_DIST_M }
+        // 「0 m」（Android Auto の「東に進む」など）は距離なしとして扱う。ただし曲がる案内の「0 m」は、いまがその地点
+        // （出発のときの「東に進む」は、どこまで進むか分からないので長めに出す。v2.24）
+        val d = parsed.distanceM
+        lastDistanceM = d?.takeIf { it >= MIN_DIST_M }
+        atPoint = d != null && d < MIN_DIST_M && !NavFollow.isHeadingStep(parsed.instruction)
+        following = false
+        followText = null
         traveledM = 0.0
         NavText.etaOf(pieces)?.let { etaWallMs = etaWall(it) }
         val p = Prefs(ctx)
@@ -625,6 +696,9 @@ object NavNotifications {
         activeTransient = false
         lastText = text
         lastDistanceM = null
+        atPoint = false
+        following = false
+        followText = null
         activeIcon = null
         NavText.etaOf(pieces)?.let { etaWallMs = etaWall(it) }
         // ハイウェイの一覧の照合には渡さない（目的地の名前を、降りる IC などと取り違えないように）
