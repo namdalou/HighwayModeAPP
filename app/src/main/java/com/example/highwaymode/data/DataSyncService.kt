@@ -128,16 +128,42 @@ class DataSyncService : Service() {
         val m = dl.fetchManifest(url, token)
         prefs.lastUpdateCheckMs = System.currentTimeMillis()
         prefs.availableVersion = m.dataVersion
-        val files = dl.download(m, token) { p ->
-            val pct = if (p.totalBytes > 0) (p.doneBytes * 100 / p.totalBytes).toInt() else -1
-            progress("地図データを更新中", String.format(Locale.US, "%s %.1f / %.1f MB", p.message, p.doneBytes / 1e6, p.totalBytes / 1e6), pct)
+        fun made(v: String) = com.example.highwaymode.ui.SettingsDialogs.formatVersion(v)?.let { "$it 作成" } ?: v
+        // 端末にある地図データ（アプリ同梱・ダウンロード済み）。前の版は、変わったところだけを取る差分ファイルの元にする（v2.25）。
+        // アプリ同梱のデータが同じ版（か新しい版）なら何もしない（v2.24 までは同じ版を全体ダウンロードしていた）。
+        // ダウンロード済みのファイルが同じ版なら、ダウンロードの中で SHA-256 を確かめ、合えば何もしない（壊れていれば取り直す）
+        val local = HwdbManager.openAll(this)
+        try {
+            val national = local.filter { it.second.coversAll }
+            val newest = national.maxOfOrNull { it.second.dataVersion }
+            val bundled = national.filter { it.first == HwdbManager.Kind.BUNDLED }.maxOfOrNull { it.second.dataVersion }
+            val nationalOnly = m.files.all { it.coverage == "all" }
+            if (nationalOnly && newest != null && (newest > m.dataVersion || (bundled != null && bundled >= m.dataVersion))) {
+                return "最新の地図データです（${made(newest)}）"
+            }
+            val res = dl.download(m, token, national.map { it.second }) { p ->
+                val pct = if (p.totalBytes > 0) (p.doneBytes * 100 / p.totalBytes).toInt() else -1
+                progress("地図データを更新中", String.format(Locale.US, "%s %.1f / %.1f MB", p.message, p.doneBytes / 1e6, p.totalBytes / 1e6), pct)
+            }
+            // 目録に無くなった古いダウンロードは消す
+            val keep = res.files.map { it.name }.toSet()
+            HwdbManager.downloadDir(this).listFiles()?.forEach { if (it.name.endsWith(".hwdb") && it.name !in keep) it.delete() }
+            HwdbManager.notifyChanged()
+            val mb = String.format(Locale.US, "%.1f", res.downloadedBytes / 1e6)
+            return when {
+                res.upToDate -> "最新の地図データです（${made(m.dataVersion)}）"
+                res.patched -> "更新しました（${made(m.dataVersion)}・変わったところだけ $mb MB）"
+                else -> "更新しました（${made(m.dataVersion)}・$mb MB）"
+            }
+        } finally {
+            for ((_, f) in local) {
+                try {
+                    f.close()
+                } catch (e: Exception) {
+                    // 閉じられなくても続ける
+                }
+            }
         }
-        // 目録に無くなった古いダウンロードは消す
-        val keep = files.map { it.name }.toSet()
-        HwdbManager.downloadDir(this).listFiles()?.forEach { if (it.name.endsWith(".hwdb") && it.name !in keep) it.delete() }
-        HwdbManager.notifyChanged()
-        val made = com.example.highwaymode.ui.SettingsDialogs.formatVersion(m.dataVersion)?.let { "$it 作成" } ?: m.dataVersion
-        return "更新しました（$made・${String.format(Locale.US, "%.1f", m.totalBytes / 1e6)} MB）"
     }
 
     private fun doBuild(spec: String, token: CancelToken): String {

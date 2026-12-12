@@ -7,14 +7,14 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.24.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.25.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
 - 利用者は日本語で依頼します。返答・README・画面の文言は日本語で書いてください。
 - 利用者は PC で直接ビルドしていません。GitHub リポジトリ **HighwayModeAPP** の main で GitHub Actions の **build-app** を手動実行し、できた AAB を Play Console の**内部アプリ共有**に上げ（v2.21 から。それまでは内部テスト）、リンクから入れて実機（スマホ＋車）で確認しています。
 - **作業が終わったら、利用者から別の指示が無い限り、コミット → プッシュ → Pull Request を作って main へマージし、main で GitHub Actions の build-app を実行するところまで行ってください**（利用者の指示。v2.4 から）。build-app が成功したら、実行結果の URL と成果物（v2.23.1 から Artifacts の `HighwayMode-app-v<版>-<版番号>` の中の `HighwayMode-v<版>-<版番号>.aab`。版番号は実行の記録の「版番号」か Summary に出る）を知らせます。利用者はその AAB を Play Console に上げます（v2.22 からクローズド テスト。内部アプリ共有に APK を上げることもある。どれも Google Play ストアが入れるので「Google Play から入れた」扱い）。
-- 地図データの作り直し（build-hwdb）は毎週自動で動くので、利用者に頼まれたときだけ手動で実行します（そのときは build-hwdb が終わってから build-app を実行する。build-app は公開済みの最新の地図データを同梱するため）。
+- 地図データの作り直し（build-hwdb）は毎週自動で動くので、利用者に頼まれたときだけ手動で実行します（そのときは build-hwdb が終わってから build-app を実行する。build-app は公開済みの最新の地図データを同梱するため）。v2.25 から、build-hwdb は公開中のデータと比べて**変わったときだけ公開**する。手動実行のときは mode（auto・force・check）を選ぶ（下の「ビルドとテスト」の「地図データの公開（v2.25）」）。確かめるだけなら、作業用のブランチで mode=check（main 以外のブランチからは公開しない）。
 - 利用者は手元のフォルダ（GitHub Desktop、Windows）も使います。古いフォルダの中身で置き換えると `.github`（build-app）などが消えるので（v2.4 の直前に一度消えた）、手元で触る前に「Fetch origin → Pull origin」で main を最新にするよう案内してください。
 - 変更をまとめて渡すときは、README の先頭に「今回の更新（vX.Y）」の表（ご要望 → 対応）を追加し、それまでの「今回の更新」は「vX.Y の更新」に改名してください。版を上げるときは `versionName` も更新してください。
 
@@ -22,7 +22,7 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、主要バイパスの判定（`graph/BypassClassifier`）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
 | `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`）と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール |
 
@@ -179,9 +179,20 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.24.0 時点で 135 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.25.0 時点で 140 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
+  - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
+    - 作る（cron `17 18 * * 0` は変えていない。実際に始まるのは GitHub の混み具合で 4〜6 時間遅れることがあった）→ `datatool osm --meta osmTimestamp=<元データの時点>`（`osmium fileinfo -g header.option.osmosis_replication_timestamp`）→ 公開中の目録（`hwdb-latest/hwdb-manifest.json`）と、それが指す `japan-highways.hwdb` を取る（目録が 404 なら初めての公開。取れないときは比べられないので失敗にする）→ `datatool diff`（`--env` の `DIFF_IDENTICAL`・`DIFF_DROP`・`DIFF_SOURCE_OLDER` などで決める）。
+    - 決まり: main 以外のブランチ・mode=check → 公開しない／mode=force → 公開／中身が同じ → 公開しない（成功）／元データの時点が公開中より古い → 公開しない（成功）／大きく減った（`HwdbDiff.MAX_DROP`：道路・出口分岐 2%、料金所・区域 3%、オービス・設備 10%、データのある区画 `MAX_TILE_DROP` 1%）→ 公開せず、定期実行・auto なら**実行を失敗**にして知らせる（`FAIL_BLOCKED`。確かめて問題なければ mode=force）。
+    - 公開するとき: `datatool rebase`（中身が公開中と同じタイルは公開中のバイト列をそのまま使う）→ 公開中の版と最近 6 版（`PATCH_BASES`。リリースの一覧の `published_at` の新しい順）の `japan-highways.hwdb` を取って `datatool patch`（全体の 70% より大きい差分は作らない）→ `datatool manifest --patch … --changes-file <お知らせ>` → データ同梱の APK・AAB（公開するときだけ作る）→ リリース `hwdb-<YYYYMMDD>`（JST の日付。同じ日の 2 回目は `hwdb-<dataVersion>`。**前のリリースは消さない**: 差分ファイルの元に使う）を作ってから、目録を `hwdb-latest` に上げる（`--clobber`）。実行結果の Summary に判断・理由・お知らせ・差分ファイルの大きさ・変更の記録。公開しなかったが変わったとき・check のときは Artifacts `hwdb-check-<版>`。
+    - 中身の比べ方（`core/hwdb/HwdbDiff`）: 道路（ウェイ ID）・出口分岐・料金所・オービス（ノード ID）・区域・設備（キー）ごとに、座標（1e-7 度）・タグ（アプリが使うものだけ、並べ替えて）から SHA-256 の先頭 8 バイトの指紋を作って比べる。タイルの指紋は要素の指紋を並べ替えたもの（`tileFingerprint`。不完全なタイルかどうかも入れる）。**`TileCodec` に新しい項目を足したら指紋にも入れる**（入れないと、その項目だけの変更を「同じ」とみなして公開しない）。お知らせ（`notice`）は、変わった地方（全部なら「全国」）・新しい IC/JCT/料金所・新しい SA/PA/道の駅・名前の変わったところ・消えたところ（各 3 か所まで）。
+    - 差分ファイル（`core/hwdb/HwdbPatch`、`.hwdp`）: `HWDP` | 形式 1 | 前の版と SHA-256 | 新しい版と SHA-256・長さ | 新しい版のヘッダー | 変わったタイル（前の版と同じキーのタイルとバイト列が違うもの）。組み立て（`apply`）は新しい版のタイルの並びで、差分に無いタイルは前の版から（圧縮後の長さ・CRC・元の長さが合わなければ失敗）、最後に長さと SHA-256 を確かめる。失敗したら出力を消す。公開済みのデータで 3 日分 710 KB・3 週間分 2.2 MB（全体 7.1 MB）、組み立て 20ms。
+    - 目録（`HwdbManifest`）に足した項目（古いアプリは読み飛ばす。`JsonReader.skipValue` で確かめた）: `osmTimestamp`・`changes`・ファイルごとの `patches`（`from`・`fromSha256`・`name`・`url`・`bytes`・`sha256`）。build-app は `files` だけを取る。
+    - アプリ（`HwdbDownloader.download(m, cancel, bases)`）: 手元の全国の地図データ（`HwdbManager.openAll` の同梱・ダウンロード済み）のうち、`dataVersion` が差分の `from` と同じものから組み立てる（いちばん小さい差分）。差分の取得・組み立て・確かめのどこかで失敗したら全体を取る（`Result.patched`・`upToDate`・`downloadedBytes`）。`DataSyncService.doDownload` は、アプリ同梱のデータが同じか新しい版（または手元のどれかが目録より新しい版）なら何もせず「最新の地図データです」（ダウンロード済みの同じ版は、ダウンロードの中で SHA-256 を確かめ、合えば何もしない・壊れていれば取り直す）。起動時のお知らせ（`SettingsDialogs.updateMessage`）は量（差分なら「変わったところだけ」）と `changes`。
+    - SA/PA のリレーションの組み立て（`OsmXmlLoader`）: リレーションの番号順・メンバーの並び順にした（v2.24 まではウェイ → リレーションの HashMap で、並びが表の大きさで変わり、1 本のウェイを 2 つのリレーションで使えなかった）。
+    - 確かめ方: 作業用フォルダで、公開済みの 11/12・11/15・12/07 のデータの比較・書き直し・差分・組み立て（バイト単位で同じ）、build-data.yml の比べる〜目録を作る手順を手元で動かした（同じ中身 → 公開しない、3 週間前の中身 → 差分 6 つ、区画の 5% を消す → 止める）。テストは `HwdbUpdateTest`。
+  - **build-app（v2.25）**：公開済みの地図データを取れないときは失敗にする（v2.24 までは警告だけで、地図データの無いアプリができた）。Summary に同梱した地図データの版。
   - **元データの取得（v2.23.1）**：2026-11-22・11-30 の定期実行が、Geofabrik（`download.geofabrik.de`）につながらずに失敗した（curl の exit 7。`--retry` は既定では接続の失敗を再試行しない）。いまは `--retry-all-errors`（6 回・60 秒おき）で再試行し、取れなければ予備の OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。**この作業環境からは確かめられていない URL**）から取る。500MB より小さいファイルは使わない。まだ失敗するときは、実行の記録の「取得:」「取得元:」の行を見る。
 - **IC の入口側（v2.17。`FacilityExtractor.resolveEntrances`）**：利用者の報告「バイパスで、IC の出口を過ぎて消えたあと、同じ IC の合流側（下道からの入口）をもう一度 IC として表示した」。原因は OSM の IC の名前の付いた分岐ノードが入口の合流点にもある（「○○IC」「○○IC入口」。`FacilityNameParser` は「入口」を外して同じ IC として読む）こと。IC・SIC の地点ごとに、60m（`Params.rampNearDist`）以内の頂点に本線から出るランプがあれば出口、合流するランプだけなら入口、どちらも無ければ名前の「出口」「入口」（`Parsed.entryWord`）で決め、入口・不明の地点は、同じ車線の前後 3km（`entrancePairDist`。`walkRoad`）に同じ IC の出口があれば消す（入口の地点は、不明の地点（出口の分岐ノードが分岐から離れて登録されたもの）も出口とみなす）。入口だけなら「出口なし」の写し（id + "e"）にする。エンジンでも、通過した IC（いちばん近い前方の IC が一覧から消え、その位置を走り過ぎた）と同じ種別・名前の IC を、同じ向き（90° 以内）で 3km（`REPASS_SUPPRESS_M`）走るまで出さない（`passedIcs`・`notePassedIc`）。テストは `IcEntranceTest`（直す前のコードでは「豊川IC→見附IC→豊川IC→…」と繰り返し出ることを確かめた）。
 - **SA・PA・JCT の判定（v2.24。`FacilityExtractor`・`FacilityNameParser`）**：利用者の報告「IC はほぼ問題ないが、一般道の店舗が SA になる」「JCT の表示で IC がすべて同じ名前で埋まる」。判定は端末の中で地図データ（OSM の生データ）から行う（`GraphBuilder.build` → `FacilityExtractor.attach`）ので、地図データの作り直しは要らない。いまの決まり:
@@ -210,9 +221,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.24.0 時点）
+## 実機で未確認の点（v2.25.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.25 で入れたもの:
+
+- build-hwdb: v2.25 にしてから最初の定期実行（2026-12-14 月曜）が、公開中の 12/07 版と比べて公開するか（OpenStreetMap は毎週変わるので、たぶん公開になる）。差分ファイル（最大 6 つ）・目録の `changes`・リリースの説明・Summary の見え方。`osmium fileinfo -g header.option.osmosis_replication_timestamp` で元データの時点が取れるか（取れないと警告になり、古い元データの止めが働かない）。変更が無い週に「公開しません（変更なし）」で成功するか。
+- アプリ: 起動時の「新しい地図データがあります」に「変わったところだけ ○ MB」と主な変更が出るか。更新で差分から組み立てられるか（通知の「変わったところをダウンロード中」、終わったら「更新しました（… 作成・変わったところだけ ○ MB）」）。手元の版が古すぎて差分が無いとき・差分が合わないときに全体をダウンロードするか。最新のときに「最新の地図データです」と出るか。
+- build-app が、地図データを取れないときに失敗になるか（ふだんは成功し、Summary に同梱した地図データの版が出るか）。
 
 v2.24 で入れたもの:
 

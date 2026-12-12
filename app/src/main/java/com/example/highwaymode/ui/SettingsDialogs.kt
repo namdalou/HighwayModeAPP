@@ -231,7 +231,7 @@ object SettingsDialogs {
             prefs.manifestUrl.isBlank() -> Toast.makeText(a, "このアプリには地図データの配布元が設定されていません", Toast.LENGTH_LONG).show()
             else -> AlertDialog.Builder(a, THEME)
                 .setTitle("最新の地図データに更新")
-                .setMessage("全国の地図データ（数 MB〜十数 MB）をダウンロードします。Wi-Fi での更新をおすすめします。\n新しい版が無ければ、すぐに終わります。")
+                .setMessage("新しい版があれば、全国の地図データをダウンロードします。いまの版から変わったところだけを取れるときは小さく済みます（全体のときは数 MB〜十数 MB。Wi-Fi での更新をおすすめします）。\n新しい版が無ければ、すぐに終わります。")
                 .setPositiveButton("更新する") { _, _ ->
                     DataSyncService.download(a)
                     Toast.makeText(a, "更新を始めました（通知に進み具合が出ます）", Toast.LENGTH_SHORT).show()
@@ -324,15 +324,16 @@ object SettingsDialogs {
             try {
                 val m = HwdbDownloader(HwdbManager.downloadDir(a)).fetchManifest(prefs.manifestUrl)
                 prefs.availableVersion = m.dataVersion
-                val have = HwdbManager.newestNationalVersion(a)
+                // 端末にある全国の地図データの版（アプリ同梱・ダウンロード済み）。前の版からの差分ファイルがあれば、その分だけ取る
+                val local = HwdbManager.list(a).filter { it.coverage == "all" }.map { it.version }
+                val have = local.maxOrNull()
                 if (have == null || m.dataVersion > have) {
+                    val bytes = m.downloadBytes(local)
                     a.runOnUiThread {
                         if (a.isFinishing) return@runOnUiThread
-                        val newText = formatVersion(m.dataVersion) ?: m.dataVersion
-                        val haveText = have?.let { formatVersion(it) ?: it } ?: "なし"
                         AlertDialog.Builder(a, THEME)
                             .setTitle("新しい地図データがあります")
-                            .setMessage(String.format(Locale.JAPAN, "%s 作成（%.1f MB）\nいまの地図データ: %s\n\n更新しますか？（Wi-Fi での更新をおすすめします）", newText, m.totalBytes / 1e6, haveText))
+                            .setMessage(updateMessage(m.dataVersion, have, bytes, bytes < m.totalBytes, m.changes))
                             .setPositiveButton("更新") { _, _ -> DataSyncService.download(a) }
                             .setNegativeButton("あとで", null)
                             .show()
@@ -342,6 +343,25 @@ object SettingsDialogs {
                 // 通信できない・配布元が無い場合は何もしない
             }
         }
+    }
+
+    /**
+     * 「新しい地図データがあります」の文（v2.25）: 作成日・ダウンロードする量（変わったところだけのときはそう書く）・
+     * いまの版・前の版からの主な変更（目録の changes）
+     */
+    fun updateMessage(newVersion: String, have: String?, bytes: Long, partial: Boolean, changes: String?): String {
+        val sb = StringBuilder()
+        sb.append(formatVersion(newVersion) ?: newVersion).append(" 作成（")
+        sb.append(if (partial) "変わったところだけ " else "").append(String.format(Locale.JAPAN, "%.1f MB", bytes / 1e6)).append("）")
+        sb.append("\nいまの地図データ: ").append(have?.let { formatVersion(it) ?: it } ?: "なし")
+        val lines = changes?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty().take(6)
+        if (lines.isNotEmpty()) {
+            sb.append("\n\n主な変更:")
+            for (l in lines) sb.append("\n・").append(l)
+        }
+        sb.append("\n\n更新しますか？")
+        if (bytes >= 3_000_000L) sb.append("（Wi-Fi での更新をおすすめします）")
+        return sb.toString()
     }
 
     // ================================================================== 渋滞情報

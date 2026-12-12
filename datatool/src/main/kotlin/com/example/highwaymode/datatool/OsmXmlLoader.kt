@@ -53,7 +53,10 @@ class OsmXmlLoader(private val file: File, private val log: (String) -> Unit = {
 
     fun load(): OsmTileData {
         // ---- 1 回目: SA/PA リレーションの外周ウェイ
-        val memberOf = HashMap<Long, Long>()
+        // メンバーの並び順のまま覚える（v2.25。毎週の作成で同じ区域が同じ形になるように。
+        // 以前はウェイ → リレーションの表で、並びが表の大きさで変わり、1 つのウェイを 2 つのリレーションで使えなかった）
+        val relWays = HashMap<Long, List<Long>>()
+        val wanted = HashSet<Long>()
         val relTags = HashMap<Long, Map<String, String>>()
         open().use { input ->
             val r = reader(input)
@@ -81,7 +84,9 @@ class OsmXmlLoader(private val file: File, private val log: (String) -> Unit = {
                     val hw = tags["highway"]
                     if (hw == "services" || hw == "rest_area") {
                         relTags[relId] = tags
-                        for ((wid, role) in members) if (role == "outer" || role.isEmpty()) memberOf[wid] = relId
+                        val ws = members.filter { (_, role) -> role == "outer" || role.isEmpty() }.map { it.first }.distinct()
+                        relWays[relId] = ws
+                        wanted.addAll(ws)
                     }
                 }
             }
@@ -153,7 +158,7 @@ class OsmXmlLoader(private val file: File, private val log: (String) -> Unit = {
                             val loA = lo.toArray()
                             val complete = laA.none { it.isNaN() } && loA.none { it.isNaN() }
                             if (complete) {
-                                if (memberOf.containsKey(id)) memberGeom[id] = laA to loA
+                                if (id in wanted) memberGeom[id] = laA to loA
                                 val idA = ids.toArray()
                                 val before = roads.size
                                 handleWay(id, idA, laA, loA, tags, roads, areas, pois)
@@ -174,10 +179,10 @@ class OsmXmlLoader(private val file: File, private val log: (String) -> Unit = {
         log("読み込み: ノード $nodes, ウェイ $ways → 道路 ${roads.size}, 出口分岐 ${junctions.size}, 料金所 ${tolls.size}, オービス ${cameras.size}, SA/PA ${areas.size}, POI 候補 ${pois.size}")
         log("信号・横断歩道・踏切: ${barrierAll.size}（うち道路の上 ${barrierOnRoads.size}）" + if (barrierAll.size == 0) "  ※ 0 件です。osmium の絞り込みに n/highway=traffic_signals,crossing n/railway=level_crossing があるか確認してください" else "")
 
-        // ---- SA/PA リレーションを組み立てる
-        val relMembers = HashMap<Long, MutableList<Pair<DoubleArray, DoubleArray>>>()
-        for ((wid, rid) in memberOf) memberGeom[wid]?.let { relMembers.getOrPut(rid) { ArrayList() }.add(it) }
-        for ((rid, parts) in relMembers) {
+        // ---- SA/PA リレーションを組み立てる（リレーションの番号順・メンバーの並び順）
+        for (rid in relWays.keys.sorted()) {
+            val parts = relWays.getValue(rid).mapNotNull { memberGeom[it] }
+            if (parts.isEmpty()) continue
             val rings = joinRings(parts)
             if (rings.isEmpty()) continue
             val allLa = rings.flatMap { it.lat.asList() }

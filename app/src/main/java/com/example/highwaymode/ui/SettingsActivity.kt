@@ -299,7 +299,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         refreshers += { camRow.value("${UserCameraStore(this).count()} 件") }
 
         // ---- 地図データ
-        val map = ui.section(c, "地図データ", "地図 © OpenStreetMap contributors（ODbL）。施設・設備・ETC 専用の情報は OpenStreetMap の登録内容によります。地図データは毎週新しい版が作られます。")
+        val map = ui.section(c, "地図データ", "地図 © OpenStreetMap contributors（ODbL）。施設・設備・ETC 専用の情報は OpenStreetMap の登録内容によります。地図データは毎週作り直し、変わったところがあるときだけ新しい版になります（更新では、変わったところだけを取ります）。")
         versionRow = ui.infoRow(map, "地図データの版（作成日時）", "読み込み中…")
         mapRow = ui.actionRow(map, "最新の地図データに更新", null) { SettingsDialogs.startDownload(this) }
         refreshers += { refreshMap() }

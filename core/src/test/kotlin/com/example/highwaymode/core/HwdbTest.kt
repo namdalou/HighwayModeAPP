@@ -232,11 +232,13 @@ class HwdbTest {
             val m = dl.fetchManifest(base + "hwdb-manifest.json")
             assertEquals("test-1", m.dataVersion)
             assertEquals(base + "japan.hwdb", m.files[0].url)
-            val files = dl.download(m)
+            val res = dl.download(m)
+            assertTrue(!res.upToDate && !res.patched)
+            val files = res.files
             assertEquals(1, rangeRequests)
             assertArrayEquals(bytes, files[0].readBytes())
             // 既に最新ならダウンロードしない
-            dl.download(m)
+            assertTrue(dl.download(m).upToDate)
             assertEquals(1, rangeRequests)
             // SHA-256 が合わなければ失敗し、既存ファイルは壊さない
             val bad = HwdbManifest(1, "test-2", null, null, listOf(HwdbManifest.FileEntry("japan.hwdb", base + "japan.hwdb", bytes.size.toLong(), "0".repeat(64), null, null)))
