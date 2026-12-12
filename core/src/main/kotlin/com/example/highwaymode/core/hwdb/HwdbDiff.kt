@@ -1,5 +1,6 @@
 package com.example.highwaymode.core.hwdb
 
+import com.example.highwaymode.core.facility.FacilityNameParser
 import com.example.highwaymode.core.osm.OsmArea
 import com.example.highwaymode.core.osm.OsmNode
 import com.example.highwaymode.core.osm.OsmPoi
@@ -8,6 +9,7 @@ import com.example.highwaymode.core.osm.OsmWay
 import com.example.highwaymode.core.osm.TileId
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.roundToLong
 
 /**
@@ -41,8 +43,15 @@ object HwdbDiff {
         override fun toString(): String = "追加 $added・削除 $removed・変更 $modified"
     }
 
-    /** 名前のある要素の変化（type: '+' 追加, '-' 削除, '~' 変更） */
-    class Named(val kind: Kind, val type: Char, val oldName: String?, val newName: String?, val lat: Double, val lon: Double) {
+    /**
+     * 名前のある要素の変化（type: '+' 追加, '-' 削除, '~' 変更）。
+     * [redrawn]: 追加なら前の版に、削除なら新しい版に、同じ種類・同じ名前の地点が [SAME_PLACE_M] 以内にある
+     * （OpenStreetMap で地点を描き直して ID が変わっただけ・同じ IC の地点が 1 つ増えた・減った）。お知らせの「新しい」「消えた」には出さない
+     */
+    class Named(
+        val kind: Kind, val type: Char, val oldName: String?, val newName: String?, val lat: Double, val lon: Double,
+        val redrawn: Boolean = false
+    ) {
         val name: String get() = newName ?: oldName ?: "（名前なし）"
         val renamed: Boolean get() = type == '~' && oldName != null && newName != null && oldName != newName
 
@@ -53,7 +62,8 @@ object HwdbDiff {
                 else -> "変更"
             }
             val n = if (renamed) "$oldName → $newName" else name
-            return String.format(Locale.US, "%s %s: %s（%.4f, %.4f）", what, kind.label, n, lat, lon)
+            return String.format(Locale.US, "%s %s: %s（%.4f, %.4f）", what, kind.label, n, lat, lon) +
+                if (redrawn) " ※同じ名前の地点が近くにある（描き直し）" else ""
         }
     }
 
@@ -130,7 +140,8 @@ object HwdbDiff {
 
         /**
          * 利用者向けの短いお知らせ（目録の changes。アプリの「新しい地図データがあります」に出す）。
-         * 変わった地方と、新しい・なくなった・名前の変わった IC・JCT・SA・PA など（各 3 つまで）
+         * 変わった地方と、新しい・なくなった・名前の変わった IC・JCT・SA・PA など（各 3 つまで）。
+         * 描き直しただけの地点（[Named.redrawn]）と、SA・PA・道の駅らしくない名前の区域（[isRestAreaName]）は出さない
          */
         fun notice(): String {
             if (identical) return ""
@@ -138,17 +149,18 @@ object HwdbDiff {
             val reg = regions
             if (reg.isNotEmpty()) lines.add("変わった地方: " + if (reg.size >= Prefectures.REGIONS.size) "全国" else reg.joinToString("・"))
             fun names(kinds: Set<Kind>, pick: (Named) -> Boolean, show: (Named) -> String): String? {
-                val list = named.filter { it.kind in kinds && pick(it) }.map(show).distinct()
+                val list = named.filter { it.kind in kinds && pick(it) && (it.kind != Kind.REST_AREA || isRestAreaName(it.oldName) || isRestAreaName(it.newName)) }
+                    .map(show).distinct()
                 if (list.isEmpty()) return null
                 val head = list.take(3).joinToString("・")
                 return if (list.size > 3) "$head ほか ${list.size - 3} か所" else head
             }
             val exits = setOf(Kind.JUNCTION, Kind.TOLL)
             val rest = setOf(Kind.REST_AREA)
-            names(exits, { it.type == '+' && it.newName != null }, { it.name })?.let { lines.add("新しい IC・JCT・料金所など: $it") }
-            names(rest, { it.type == '+' && it.newName != null }, { it.name })?.let { lines.add("新しい SA・PA・道の駅など: $it") }
+            names(exits, { it.type == '+' && it.newName != null && !it.redrawn }, { it.name })?.let { lines.add("新しい IC・JCT・料金所など: $it") }
+            names(rest, { it.type == '+' && it.newName != null && !it.redrawn }, { it.name })?.let { lines.add("新しい SA・PA・道の駅など: $it") }
             names(exits + rest, { it.renamed }, { "${it.oldName} → ${it.newName}" })?.let { lines.add("名前の変わったところ: $it") }
-            names(exits + rest, { it.type == '-' && it.oldName != null }, { it.name })?.let { lines.add("地図から消えたところ: $it") }
+            names(exits + rest, { it.type == '-' && it.oldName != null && !it.redrawn }, { it.name })?.let { lines.add("地図から消えたところ: $it") }
             if (lines.size <= 1) lines.add("道路の形・設備などの修正")
             return lines.joinToString("\n")
         }
@@ -182,6 +194,13 @@ object HwdbDiff {
     /** HWDB のメタ情報: 元データ（OpenStreetMap）の時点（例 2026-12-11T20:21:47Z。build-hwdb が入れる） */
     const val META_OSM_TIME = "osmTimestamp"
 
+    /**
+     * 同じ名前の地点を「同じ場所」とみなす距離（m）。OpenStreetMap では IC の地点を描き直すと ID が変わり、
+     * 同じ IC が「追加」と「削除」の両方に出る（2026-12 の確認: 八坂IC・六本松IC・道の駅かつら など）。
+     * 1 つの IC の地点（上下線・入口・出口）は 2km ほど離れることがある
+     */
+    const val SAME_PLACE_M = 3000.0
+
     fun compare(old: HwdbFile, new: HwdbFile): Result {
         val keys = (old.tiles + new.tiles).sortedWith(compareBy({ it.iy }, { it.ix }))
         val changed = ArrayList<TileId>()
@@ -214,6 +233,8 @@ object HwdbDiff {
             var del = 0
             var mod = 0
             val withNames = k != Kind.ROAD && k != Kind.POI
+            val oldNames = if (withNames) NameIndex(x.values) else null
+            val newNames = if (withNames) NameIndex(y.values) else null
             for ((id, e) in y) {
                 val o = x[id]
                 val type = when {
@@ -222,12 +243,15 @@ object HwdbDiff {
                     else -> continue
                 }
                 if (type == '+') add++ else mod++
-                if (withNames && (e.name != null || o?.name != null)) named.add(Named(k, type, o?.name, e.name, e.lat, e.lon))
+                if (withNames && (e.name != null || o?.name != null)) {
+                    val redrawn = type == '+' && e.name != null && oldNames!!.near(e.name, e.lat, e.lon)
+                    named.add(Named(k, type, o?.name, e.name, e.lat, e.lon, redrawn))
+                }
             }
             for ((id, o) in x) {
                 if (y.containsKey(id)) continue
                 del++
-                if (withNames && o.name != null) named.add(Named(k, '-', o.name, null, o.lat, o.lon))
+                if (withNames && o.name != null) named.add(Named(k, '-', o.name, null, o.lat, o.lon, newNames!!.near(o.name, o.lat, o.lon)))
             }
             changes[k] = Change(add, del, mod)
             counts[k] = Count(x.size, y.size)
@@ -239,6 +263,13 @@ object HwdbDiff {
             keys.size, changed, changes, counts, Count(oldData, newData), meta, named
         )
     }
+
+    /**
+     * 区域の名前が SA・PA・道の駅・ハイウェイオアシスの名前か（アプリが休憩施設として出す名前。[FacilityNameParser.restPart]）。
+     * OpenStreetMap の休憩所の区域には「新倉山菖蒲群生地」のような名所・駐車場もあり、お知らせには出さない
+     */
+    fun isRestAreaName(name: String?): Boolean =
+        name != null && FacilityNameParser.restPart(FacilityNameParser.parseParts(name)) != null
 
     /** タイルの中身の指紋（並び順・タグの順によらない。[HwdbPatch.rebase] で同じ中身かを見るのに使う） */
     fun tileFingerprint(t: OsmTileData, partial: Boolean): Long = Elements(false).addTile(t, partial)
@@ -258,6 +289,31 @@ object HwdbDiff {
     }
 
     private fun OsmTileData.isEmptyTile(): Boolean = roads.isEmpty() && restAreas.isEmpty() && cameras.isEmpty()
+
+    /** 名前（空白を除く）ごとの地点。同じ名前の地点が [SAME_PLACE_M] 以内にあるかを調べる */
+    private class NameIndex(list: Collection<El>) {
+        private val map = HashMap<String, MutableList<El>>()
+
+        init {
+            for (e in list) {
+                val n = e.name ?: continue
+                map.getOrPut(key(n)) { ArrayList(2) }.add(e)
+            }
+        }
+
+        fun near(name: String, lat: Double, lon: Double): Boolean {
+            val list = map[key(name)] ?: return false
+            val ky = 111_320.0
+            val kx = ky * cos(Math.toRadians(lat))
+            return list.any { e ->
+                val dy = (e.lat - lat) * ky
+                val dx = (e.lon - lon) * kx
+                dx * dx + dy * dy <= SAME_PLACE_M * SAME_PLACE_M
+            }
+        }
+
+        private fun key(s: String): String = s.filterNot { it.isWhitespace() }
+    }
 
     // ------------------------------------------------------------------ 要素の指紋
 

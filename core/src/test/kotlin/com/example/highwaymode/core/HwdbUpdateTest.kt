@@ -25,6 +25,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import kotlin.math.abs
 
 /**
  * 地図データの更新（v2.25）: 公開中のデータとの比べ方（[HwdbDiff]）・変わったところだけの配布（[HwdbPatch]）・
@@ -179,6 +180,73 @@ class HwdbUpdateTest {
                 } catch (e: IOException) {
                     assertTrue(e.message!!.contains("目録"))
                 }
+            }
+        }
+    }
+
+    /**
+     * OpenStreetMap で地点を描き直す（ID が変わる）と、同じ IC が「追加」と「削除」の両方になる。
+     * 同じ名前の地点が近く（[HwdbDiff.SAME_PLACE_M]）にあれば、お知らせの「新しい」「消えた」には出さない
+     */
+    @Test
+    fun redrawnPlacesAreNotNewOrRemovedInNotice() {
+        val dir = tmpDir()
+        val d = net.tileData()
+        val target = d.junctions.first { it.tags["name"] == "テスト北IC" }
+        val used = (d.junctions + d.tollBooths).map { it.id }.toSet()
+        // 道路の上の別のノード（地点は道路のノードにしか付かない）
+        fun moved(n: OsmNode, step: Int, tags: Map<String, String> = n.tags): OsmNode {
+            val w = d.roads.first { r -> val i = r.nodeIds.indexOf(n.id); i >= 0 && i + step < r.nodeIds.size }
+            val i = w.nodeIds.indexOf(n.id) + step
+            assertFalse(w.nodeIds[i] in used)
+            return OsmNode(w.nodeIds[i], w.lat[i], w.lon[i], tags)
+        }
+        // 描き直した: 新しい ID（隣のノード）に移った
+        val redrawn = moved(target, 2)
+        // 本当に新しい IC と、遠く（5km より先）にできた同じ名前の地点
+        val w = d.roads.first { it.nodeIds.size > 40 }
+        val k = w.nodeIds.size / 2
+        val fresh = OsmNode(w.nodeIds[k], w.lat[k], w.lon[k], mapOf("highway" to "motorway_junction", "name" to "新設IC"))
+        fun km(lat: Double, lon: Double) = abs(lat - target.lat) * 111.0 + abs(lon - target.lon) * 91.0
+        val farWay = d.roads.maxByOrNull { km(it.lat[0], it.lon[0]) }!!
+        val fi = farWay.nodeIds.indices.first { farWay.nodeIds[it] !in used }
+        assertTrue("5km より遠い", km(farWay.lat[fi], farWay.lon[fi]) > 5.0)
+        val far = OsmNode(farWay.nodeIds[fi], farWay.lat[fi], farWay.lon[fi], target.tags)
+        // 料金所の名前の空白だけ違う描き直し（同じとみなす）
+        val toll = d.tollBooths.first { it.tags["name"] == "テスト本線料金所" }
+        val toll2 = moved(toll, 1, toll.tags + ("name" to "テスト 本線料金所"))
+        val j = d.junctions.filter { it.id != target.id } + redrawn + fresh + far
+        val t = d.tollBooths.filter { it.id != toll.id } + toll2
+        // SA・PA・道の駅でない名前の区域（名所の駐車場など）が消えた: 記録には出すが、お知らせには出さない
+        val sa = d.restAreas.first()
+        val spot = OsmArea("w9003", 9003, sa.centerLat, sa.centerLon, sa.rings, mapOf("highway" to "rest_area", "name" to "テスト菖蒲群生地"))
+        val oldF = write(dir, "old.hwdb", "20261207-0929", tiles(OsmTileData(d.roads, d.junctions, d.tollBooths, d.restAreas + spot, d.pois, d.cameras)))
+        val newF = write(dir, "new.hwdb", "20261214-0317", tiles(OsmTileData(d.roads, j, t, d.restAreas, d.pois, d.cameras)))
+        HwdbFile.open(oldF).use { old ->
+            HwdbFile.open(newF).use { nb ->
+                val r = HwdbDiff.compare(old, nb)
+                r.report().forEach { println(it) }
+                println(r.notice())
+                assertEquals(3, r.changes[HwdbDiff.Kind.JUNCTION]!!.added)
+                assertEquals(1, r.changes[HwdbDiff.Kind.JUNCTION]!!.removed)
+                val north = r.named.filter { it.name == "テスト北IC" }
+                assertEquals(3, north.size)
+                assertTrue("近くに描き直した地点は描き直し", north.single { it.type == '+' && abs(it.lat - redrawn.lat) < 1e-6 }.redrawn)
+                assertFalse("遠くの同じ名前は新しい地点", north.single { it.type == '+' && abs(it.lat - far.lat) < 1e-6 }.redrawn)
+                assertTrue("消えた地点の近くに同じ名前が残っている", north.single { it.type == '-' }.redrawn)
+                assertTrue(r.named.filter { it.kind == HwdbDiff.Kind.TOLL }.all { it.redrawn })
+                val notice = r.notice()
+                val added = notice.lines().single { it.startsWith("新しい IC・JCT・料金所など: ") }
+                assertTrue(notice, added.contains("新設IC") && added.contains("テスト北IC"))
+                assertFalse(notice, notice.contains("消えた"))
+                assertFalse(notice, notice.contains("料金所:") || notice.contains("本線料金所"))
+                assertTrue(r.named.any { it.kind == HwdbDiff.Kind.REST_AREA && it.type == '-' && it.name == "テスト菖蒲群生地" })
+                assertFalse(notice, notice.contains("菖蒲"))
+                assertTrue(HwdbDiff.isRestAreaName("足柄SA（上り）"))
+                assertTrue(HwdbDiff.isRestAreaName("道の駅 かつら"))
+                assertTrue(HwdbDiff.isRestAreaName("刈谷ハイウェイオアシス"))
+                assertFalse(HwdbDiff.isRestAreaName("新倉山菖蒲群生地"))
+                assertFalse(HwdbDiff.isRestAreaName(null))
             }
         }
     }
