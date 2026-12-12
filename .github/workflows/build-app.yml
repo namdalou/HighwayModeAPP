@@ -38,9 +38,14 @@ jobs:
 
       - name: Download latest map data
         run: |
+          # 公開済みの最新の地図データを同梱する。取れないときは失敗にする（v2.25。v2.24 までは警告だけで、
+          # 地図データの無いアプリができていた）。一時的につながらないときに備えて、間をあけて再試行する
           mkdir -p app/src/main/assets/hwdb dl
-          if curl -fsSL --retry 3 -o dl/manifest.json "$MANIFEST_URL"; then
-            python3 -I - dl/manifest.json "$MANIFEST_URL" > dl/files.txt <<'PY'
+          if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 20 --connect-timeout 30 -o dl/manifest.json "$MANIFEST_URL"; then
+            echo "::error::公開済みの地図データの目録を取得できませんでした（$MANIFEST_URL）。地図データの無いアプリは作りません。しばらくしてから実行し直してください（build-hwdb を一度も成功させていないときは、先に build-hwdb を実行）"
+            exit 1
+          fi
+          python3 -I - dl/manifest.json "$MANIFEST_URL" > dl/files.txt <<'PY'
           import json, sys, urllib.parse
           m = json.load(open(sys.argv[1], encoding="utf-8"))
           for f in m.get("files", []):
@@ -49,15 +54,19 @@ jobs:
                   url = urllib.parse.urljoin(sys.argv[2], url)
               print(name, f["sha256"], url)
           PY
-            while read -r NAME SHA URL; do
-              case "$NAME" in *[!A-Za-z0-9._-]*|"") echo "bad name: $NAME"; exit 1 ;; esac
-              curl -fL --retry 5 -o "app/src/main/assets/hwdb/$NAME" "$URL"
-              echo "$SHA  app/src/main/assets/hwdb/$NAME" | sha256sum -c -
-            done < dl/files.txt
-            ls -lh app/src/main/assets/hwdb
-          else
-            echo "::warning::公開済みの地図データが見つかりません（build-hwdb を先に実行してください）。データなしでビルドします。"
+          if [ ! -s dl/files.txt ]; then
+            echo "::error::公開済みの地図データの目録にファイルがありません"
+            exit 1
           fi
+          while read -r NAME SHA URL; do
+            case "$NAME" in *[!A-Za-z0-9._-]*|"") echo "bad name: $NAME"; exit 1 ;; esac
+            curl -fL --retry 5 --retry-all-errors --retry-delay 20 --connect-timeout 30 -o "app/src/main/assets/hwdb/$NAME" "$URL"
+            echo "$SHA  app/src/main/assets/hwdb/$NAME" | sha256sum -c -
+          done < dl/files.txt
+          HWDB_VERSION=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("dataVersion") or "")' dl/manifest.json)
+          echo "HWDB_VERSION=$HWDB_VERSION" >> "$GITHUB_ENV"
+          echo "同梱する地図データ: $HWDB_VERSION"
+          ls -lh app/src/main/assets/hwdb
 
       - name: Prepare app id, version and signing key
         env:
@@ -100,6 +109,7 @@ jobs:
             fi
             echo "- 版番号はビルドのたびに増えます。Google Play は同じ版番号のファイルを 2 回は受け付けません（「すでに使用されています」と出たら、そのファイルは前に上げたもの）。一度上げた AAB を別のトラックでも使うときは、Play Console の「ライブラリから追加」で選んでください"
             echo "- アプリ ID: \`$APP_ID\`"
+            echo "- 同梱した地図データ: ${HWDB_VERSION:-不明}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4

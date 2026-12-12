@@ -31,6 +31,8 @@ class HwdbFile private constructor(
     private val entries: Map<TileId, Entry>,
     /** ファイル先頭からタイル本体までの位置（APK 内に無圧縮で格納した場合はその開始位置を含む） */
     private val dataStart: Long,
+    /** このデータの開始位置（APK 内のアセットならその位置。ふつうのファイルは 0） */
+    private val start: Long,
     /** 表示用の名前 */
     val name: String,
     /** このデータが占めるバイト数 */
@@ -39,6 +41,12 @@ class HwdbFile private constructor(
 
     /** partial = 隣接する未取得の都道府県の道路が欠けている可能性があるタイル */
     class Entry(val offset: Long, val compLen: Int, val rawLen: Int, val crc: Long, val partial: Boolean)
+
+    /** 先頭（メタ情報・タイル目録）を読んだ結果。[length] は先頭の長さ（タイル本体の開始位置） */
+    class Header(val meta: Map<String, String>, val entries: Map<TileId, Entry>, val length: Long)
+
+    /** 圧縮済みの 1 タイル（[writeRaw] 用）。[compressed] が空なら空タイル */
+    class RawTile(val tile: TileId, val compressed: ByteArray, val rawLen: Int, val crc: Long, val partial: Boolean)
 
     private var raf: RandomAccessFile? = null
 
@@ -94,6 +102,38 @@ class HwdbFile private constructor(
         return n
     }
 
+    // ---- 差分の配布（v2.25。[HwdbPatch]）で使う、圧縮したままの読み出し
+
+    /** 先頭（メタ情報・タイル目録）の長さ [バイト] */
+    val headerLength: Long get() = dataStart - start
+
+    /** タイルの目録の項目（無いタイルは null） */
+    fun entry(t: TileId): Entry? = entries[t]
+
+    /** 先頭（メタ情報・タイル目録）をそのまま読む */
+    @Synchronized
+    fun readHeader(): ByteArray {
+        val n = headerLength
+        if (n <= 0 || n > 64L shl 20) throw IOException("HWDB: 目録の長さが不正です")
+        val r = raf ?: RandomAccessFile(file, "r").also { raf = it }
+        val b = ByteArray(n.toInt())
+        r.seek(start)
+        r.readFully(b)
+        return b
+    }
+
+    /** タイルの本体を圧縮したまま読む（空タイル・無いタイルは null。CRC は確かめない） */
+    @Synchronized
+    fun readCompressed(t: TileId): ByteArray? {
+        val e = entries[t] ?: return null
+        if (e.compLen == 0) return null
+        val r = raf ?: RandomAccessFile(file, "r").also { raf = it }
+        val comp = ByteArray(e.compLen)
+        r.seek(dataStart + e.offset)
+        r.readFully(comp)
+        return comp
+    }
+
     @Synchronized
     override fun close() {
         raf?.close()
@@ -121,40 +161,53 @@ class HwdbFile private constructor(
             FileInputStream(file).use { fis ->
                 if (offset > 0) fis.channel.position(offset)
                 val input = CountingStream(BufferedInputStream(fis, 64 * 1024))
-                val magic = ByteArray(4)
-                input.readFully(magic)
-                if (!magic.contentEquals(MAGIC)) throw IOException("HWDB ファイルではありません: ${file.name}")
-                val ver = input.read()
-                if (ver != FORMAT_VERSION) throw IOException("未対応の HWDB 版数 $ver（アプリを更新してください）")
-                val metaLen = input.readVarInt()
-                if (metaLen > 1 shl 20) throw IOException("HWDB: メタ情報が大きすぎます")
-                val metaBytes = ByteArray(metaLen)
-                input.readFully(metaBytes)
-                val meta = LinkedHashMap<String, String>()
-                for (line in String(metaBytes, Charsets.UTF_8).lines()) {
-                    val i = line.indexOf('=')
-                    if (i > 0) meta[line.substring(0, i)] = line.substring(i + 1)
-                }
-                val n = input.readVarInt()
-                if (n > 200_000) throw IOException("HWDB: タイル数が不正です")
-                val entries = HashMap<TileId, Entry>(n * 2)
-                repeat(n) {
-                    val iy = input.readZigzag().toInt()
-                    val ix = input.readZigzag().toInt()
-                    val off = input.readVarLong()
-                    val comp = input.readVarInt()
-                    val raw = input.readVarInt()
-                    val crc = input.readVarLong()
-                    val flags = input.readVarInt()
-                    entries[TileId(iy, ix)] = Entry(off, comp, raw, crc, flags and 1 != 0)
-                }
-                val dataStart = input.count
+                val h = readHeaderFrom(input, file.name)
+                val dataStart = h.length
                 val dataLen = length - dataStart
-                for (e in entries.values) {
+                for (e in h.entries.values) {
                     if (e.offset < 0 || e.offset + e.compLen > dataLen) throw IOException("HWDB: ファイルが途中で切れています")
                 }
-                return HwdbFile(file, meta, entries, offset + dataStart, name, length)
+                return HwdbFile(file, h.meta, h.entries, offset + dataStart, offset, name, length)
             }
+        }
+
+        /** 先頭（メタ情報・タイル目録）だけのバイト列を読む（差分の適用で使う。v2.25） */
+        fun parseHeader(bytes: ByteArray): Header {
+            val input = CountingStream(java.io.ByteArrayInputStream(bytes))
+            val h = readHeaderFrom(input, "差分の目録")
+            if (h.length != bytes.size.toLong()) throw IOException("HWDB: 目録の長さが合いません")
+            return h
+        }
+
+        private fun readHeaderFrom(input: CountingStream, what: String): Header {
+            val magic = ByteArray(4)
+            input.readFully(magic)
+            if (!magic.contentEquals(MAGIC)) throw IOException("HWDB ファイルではありません: $what")
+            val ver = input.read()
+            if (ver != FORMAT_VERSION) throw IOException("未対応の HWDB 版数 $ver（アプリを更新してください）")
+            val metaLen = input.readVarInt()
+            if (metaLen > 1 shl 20) throw IOException("HWDB: メタ情報が大きすぎます")
+            val metaBytes = ByteArray(metaLen)
+            input.readFully(metaBytes)
+            val meta = LinkedHashMap<String, String>()
+            for (line in String(metaBytes, Charsets.UTF_8).lines()) {
+                val i = line.indexOf('=')
+                if (i > 0) meta[line.substring(0, i)] = line.substring(i + 1)
+            }
+            val n = input.readVarInt()
+            if (n > 200_000) throw IOException("HWDB: タイル数が不正です")
+            val entries = LinkedHashMap<TileId, Entry>(n * 2)
+            repeat(n) {
+                val iy = input.readZigzag().toInt()
+                val ix = input.readZigzag().toInt()
+                val off = input.readVarLong()
+                val comp = input.readVarInt()
+                val raw = input.readVarInt()
+                val crc = input.readVarLong()
+                val flags = input.readVarInt()
+                entries[TileId(iy, ix)] = Entry(off, comp, raw, crc, flags and 1 != 0)
+            }
+            return Header(meta, entries, input.count)
         }
 
         /**
@@ -188,6 +241,41 @@ class HwdbFile private constructor(
             } finally {
                 deflater.end()
             }
+            val tmp = File(file.path + ".tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(header(meta, entries))
+                FileInputStream(tmpData).use { it.copyTo(out, 256 * 1024) }
+                out.fd.sync()
+            }
+            tmpData.delete()
+            replace(tmp, file)
+        }
+
+        /**
+         * 圧縮済みのタイル本体から書き出す（[HwdbPatch.rebase] で、変わっていないタイルに前の版のバイト列を使うため。v2.25）。
+         * タイルは [tiles] の順に並べる（[write] と同じく南から北・西から東の順にしておく）
+         */
+        fun writeRaw(file: File, meta: Map<String, String>, tiles: List<RawTile>) {
+            val entries = ArrayList<Pair<TileId, Entry>>(tiles.size)
+            var offset = 0L
+            for (r in tiles) {
+                if (r.compressed.isEmpty()) {
+                    entries.add(r.tile to Entry(0, 0, 0, 0, r.partial))
+                } else {
+                    entries.add(r.tile to Entry(offset, r.compressed.size, r.rawLen, r.crc, r.partial))
+                    offset += r.compressed.size
+                }
+            }
+            val tmp = File(file.path + ".tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(header(meta, entries))
+                for (r in tiles) if (r.compressed.isNotEmpty()) out.write(r.compressed)
+                out.fd.sync()
+            }
+            replace(tmp, file)
+        }
+
+        private fun header(meta: Map<String, String>, entries: List<Pair<TileId, Entry>>): ByteArray {
             val head = ByteSink(64 * 1024)
             head.bytes(MAGIC)
             head.u8(FORMAT_VERSION)
@@ -205,13 +293,10 @@ class HwdbFile private constructor(
                 head.varLong(e.crc)
                 head.varInt(if (e.partial) 1 else 0)
             }
-            val tmp = File(file.path + ".tmp")
-            FileOutputStream(tmp).use { out ->
-                out.write(head.toByteArray())
-                FileInputStream(tmpData).use { it.copyTo(out, 256 * 1024) }
-                out.fd.sync()
-            }
-            tmpData.delete()
+            return head.toByteArray()
+        }
+
+        private fun replace(tmp: File, file: File) {
             if (file.exists() && !file.delete()) throw IOException("${file.name} を置き換えられません")
             if (!tmp.renameTo(file)) throw IOException("${file.name} を書き込めません")
         }

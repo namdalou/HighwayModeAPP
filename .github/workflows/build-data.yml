@@ -1,17 +1,33 @@
-# 全国の地図データ（HWDB）を OpenStreetMap から作成し、GitHub Releases に公開する。
-# さらに、そのデータを同梱した APK も作る。
+# 全国の地図データ（HWDB）を OpenStreetMap から毎週作り、公開中のデータと比べて、変わったときだけ GitHub Releases に公開する（v2.25）。
+# 公開するときは、そのデータを同梱した APK（と AAB）も作る。
 #
-#  - 毎週月曜 3:17（日本時間）に自動実行。Actions 画面の「Run workflow」で手動実行も可。
+#  - 毎週月曜 3:17（日本時間）に自動実行（GitHub が混んでいると、始まるのが数時間遅れることがある）。
+#    Actions 画面の「Run workflow」で手動実行も可（mode を選ぶ）:
+#      auto  … 作って比べ、変わっていれば公開する（定期実行と同じ）
+#      force … 変わっていなくても公開する（下の「公開しないとき」の止めも使わない）
+#      check … 作って比べるだけ（公開しない）。できたファイル・変更の記録は、この実行の Artifacts に置く
+#    main 以外のブランチで実行したときは、どの mode でも公開しない（確かめるだけ）。
+#  - 公開しないとき:
+#      ・公開中のデータと中身が同じ（道路・IC/JCT・料金所・オービス・SA/PA・設備の中身で比べる。並び順・作成日時は見ない）
+#      ・元データ（OpenStreetMap）の時点が公開中のものより古い（予備の配布元が遅れているときなど）
+#      ・道路・IC/JCT・SA/PA などが大きく減った（OpenStreetMap の一時的な壊れ・取得の失敗の疑い）。この実行は失敗にして知らせる。
+#        実行結果の記録・Artifacts の「大きく減ったもの」を見て、問題なければ mode=force で実行する
 #  - 公開先:
-#      releases/download/hwdb-YYYYMMDD/japan-highways.hwdb   … データ本体（版ごと）
-#      releases/download/hwdb-latest/hwdb-manifest.json      … アプリが「地図データを更新」で読む目録（固定 URL）
-#      releases/download/hwdb-YYYYMMDD/HighwayMode-v<版>-<版番号>.apk … データ同梱 APK（v2.23.1 から版と版番号を名前に入れる）
+#      releases/download/hwdb-YYYYMMDD/japan-highways.hwdb      … データ本体（版ごと。同じ日の 2 回目は hwdb-YYYYMMDD-HHMM。前のリリースは消さない）
+#      releases/download/hwdb-YYYYMMDD/japan-highways-from-<前の版>.hwdp
+#                                                               … 前の版（最近 6 版）からの差分。アプリは変わったところだけを取る
+#      releases/download/hwdb-latest/hwdb-manifest.json         … アプリが「地図データを更新」で読む目録（固定 URL）。
+#                                                                  前の版からの主な変更（changes）も入れる
+#      releases/download/hwdb-YYYYMMDD/HighwayMode-v<版>-<版番号>.apk … データ同梱 APK
+#    中身が公開中と同じタイルは、公開中のファイルのバイト列をそのまま使う（差分ファイルを小さくするため）。
 #  - アプリの配布 URL は自動で
 #      https://github.com/<このリポジトリ>/releases/download/hwdb-latest/hwdb-manifest.json
 #    になる（ビルド時に埋め込み。アプリの設定画面で変更も可）。
 #  - リポジトリは公開（public）にしてください（非公開だとアプリから目録を取得できません）。
+#  - 公開（public）のリポジトリでは、60 日間リポジトリに変更が無いと GitHub が定期実行を止める（止める前にメールで知らせる）。
+#    止まったら Actions 画面の build-hwdb で「Enable workflow」を押す。
 #
-#  Android Auto で使うには Google Play（内部テスト）からのインストールが必要です（README 参照）。
+#  Android Auto で使うには Google Play からのインストールが必要です（README 参照）。
 #  リポジトリの Settings → Secrets and variables → Actions に次を登録すると、
 #  Play に上げられる署名済みの .aab も作ります（未登録なら従来どおり APK だけ）:
 #      UPLOAD_KEYSTORE_BASE64   … アップロード鍵（.jks）を base64 にした文字列
@@ -19,12 +35,21 @@
 #      UPLOAD_KEY_ALIAS         … 鍵の別名（例: upload）
 #      UPLOAD_KEY_PASSWORD      … 鍵のパスワード（キーストアと同じなら省略可）
 #  さらに PLAY_SERVICE_ACCOUNT_JSON（Play Console API 用サービスアカウントの JSON）を登録すると、
-#  毎回の .aab を内部テストへ自動で公開します（最初の 1 回は Play Console で手動アップロードが必要）。
+#  公開したときの .aab を内部テストへ自動で公開します（最初の 1 回は Play Console で手動アップロードが必要）。
 #  アプリ ID は既定で io.github.<所有者名>.highwaymode。変えるときはリポジトリ変数（Variables）APP_ID を設定。
 name: build-hwdb
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto: 変わったときだけ公開 / force: 変わっていなくても公開 / check: 作って比べるだけ（公開しない）"
+        type: choice
+        options:
+          - auto
+          - force
+          - check
+        default: auto
   schedule:
     - cron: "17 18 * * 0"
 
@@ -41,6 +66,11 @@ jobs:
     timeout-minutes: 150
     env:
       HAS_PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+      MODE: ${{ inputs.mode || 'auto' }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      # 差分ファイルを作る前の版の数（公開中の版を含む最近の版）
+      PATCH_BASES: "6"
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +82,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Make scripts executable
-        run: chmod +x gradlew scripts/build-hwdb.sh
+        run: |
+          chmod +x gradlew scripts/build-hwdb.sh
+          case "$MODE" in auto|force|check) ;; *) echo "::error::mode は auto / force / check のどれかです: $MODE"; exit 1 ;; esac
+          echo "mode: $MODE / ブランチ: ${GITHUB_REF#refs/heads/}"
 
       - name: Install osmium-tool
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
@@ -83,6 +116,15 @@ jobs:
           fi
           echo "取得元: $ok"
           ls -lh japan.osm.pbf
+          # 元データの時点（公開中のものより古いデータは公開しない。地図データのメタ情報と目録にも入れる）
+          OSM_TIME=$(osmium fileinfo -g header.option.osmosis_replication_timestamp japan.osm.pbf 2>/dev/null || true)
+          if [ -z "$OSM_TIME" ]; then OSM_TIME=$(osmium fileinfo -g header.option.timestamp japan.osm.pbf 2>/dev/null || true); fi
+          case "$OSM_TIME" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z) ;;
+            *) echo "::warning::元データの時点が読めませんでした（${OSM_TIME:-空}）"; OSM_TIME="" ;;
+          esac
+          echo "元データの時点: ${OSM_TIME:-不明}"
+          echo "OSM_TIME=$OSM_TIME" >> "$GITHUB_ENV"
 
       - name: Filter highways, rest areas, cameras, POIs
         run: |
@@ -100,14 +142,167 @@ jobs:
 
       - name: Build HWDB
         run: |
-          TAG=$(date -u +%Y%m%d)
+          ./gradlew --no-daemon -q :datatool:installDist
+          DT="$PWD/datatool/build/install/datatool/bin/datatool"
+          echo "DT=$DT" >> "$GITHUB_ENV"
+          mkdir -p work out
+          "$DT" osm --in "$PWD/located.osm.gz" --out "$PWD/work/new.hwdb" --meta "osmTimestamp=$OSM_TIME"
+          NEW_VERSION=$("$DT" meta --key dataVersion "$PWD/work/new.hwdb" | tail -n 1)
+          case "$NEW_VERSION" in
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]) ;;
+            *) echo "::error::作った地図データの版が読めません: $NEW_VERSION"; exit 1 ;;
+          esac
+          echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+          rm -f located.osm.gz filtered.osm.pbf
+
+      - name: Fetch the published data
+        run: |
+          # 公開中の目録（hwdb-latest）と、それが指す地図データ。目録が無いのは初めての公開のときだけ。
+          # 取得できない（つながらない）ときは、比べられないので公開しない（実行は失敗にする）
+          mkdir -p prev
+          MANIFEST_URL="https://github.com/$REPO/releases/download/hwdb-latest/hwdb-manifest.json"
+          code=$(curl -sSL --retry 5 --retry-all-errors --retry-delay 20 --connect-timeout 30 -o prev/manifest.json -w '%{http_code}' "$MANIFEST_URL") || true
+          PREV_VERSION=""
+          case "$code" in
+            200)
+              python3 -I - prev/manifest.json "$MANIFEST_URL" > prev/file.txt <<'PY'
+          import json, sys, urllib.parse
+          m = json.load(open(sys.argv[1], encoding="utf-8"))
+          for f in m.get("files", []):
+              if f.get("name") == "japan-highways.hwdb":
+                  url = f.get("url") or f["name"]
+                  if not url.startswith("http"):
+                      url = urllib.parse.urljoin(sys.argv[2], url)
+                  print(m.get("dataVersion") or "-", f["sha256"], url)
+                  break
+          PY
+              read -r PREV_VERSION PREV_SHA PREV_URL < prev/file.txt || true
+              if [ -z "${PREV_URL:-}" ]; then
+                echo "::error::公開中の目録に japan-highways.hwdb がありません"
+                exit 1
+              fi
+              fcode=$(curl -sSL --retry 5 --retry-all-errors --retry-delay 20 --connect-timeout 30 -o prev/japan-highways.hwdb -w '%{http_code}' "$PREV_URL") || true
+              if [ "$fcode" = 200 ]; then
+                echo "$PREV_SHA  prev/japan-highways.hwdb" | sha256sum -c -
+                echo "公開中の地図データ: $PREV_VERSION（$PREV_URL）"
+              elif [ "$fcode" = 404 ]; then
+                echo "::warning::公開中の目録が指す地図データがありません（$PREV_URL）。新しいデータを公開して直します"
+                rm -f prev/japan-highways.hwdb
+                PREV_VERSION=""
+              else
+                echo "::error::公開中の地図データを取得できませんでした（HTTP $fcode）。比べられないので公開しません"
+                exit 1
+              fi
+              ;;
+            404)
+              echo "公開中の地図データはありません（初めての公開）"
+              ;;
+            *)
+              echo "::error::公開中の目録を取得できませんでした（HTTP $code）。比べられないので公開しません"
+              exit 1
+              ;;
+          esac
+          echo "PREV_VERSION=$PREV_VERSION" >> "$GITHUB_ENV"
+
+      - name: Compare with the published data
+        run: |
+          if [ -f prev/japan-highways.hwdb ]; then
+            "$DT" diff --old prev/japan-highways.hwdb --new work/new.hwdb --report work/diff-report.txt --notice work/notice.txt --env work/diff.env
+          fi
+          get() { grep -m1 "^$1=" work/diff.env 2>/dev/null | cut -d= -f2- || true; }
+          HOLD=""
+          BLOCKED=false
+          if [ ! -f prev/japan-highways.hwdb ]; then
+            CHANGED=true
+            REASON="公開中の地図データがありません"
+          elif [ "$(get DIFF_IDENTICAL)" = true ]; then
+            CHANGED=false
+            REASON="公開中の地図データ（$PREV_VERSION）と中身が同じです"
+          else
+            CHANGED=true
+            REASON="公開中の地図データ（$PREV_VERSION）から変わりました: $(get DIFF_SUMMARY)（約 22km 四方の区画 $(get DIFF_TILES) か所）"
+            if [ "$(get DIFF_SOURCE_OLDER)" = true ]; then
+              HOLD="元データの時点（$(get DIFF_NEW_OSM)）が公開中のもの（$(get DIFF_OLD_OSM)）より古い"
+            elif [ "$(get DIFF_DROP)" = true ]; then
+              HOLD="大きく減ったものがあります: $(get DIFF_DROP_REASON)"
+              BLOCKED=true
+            fi
+          fi
+          PUBLISH=false
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            DECISION="公開しません（main 以外のブランチ ${GITHUB_REF#refs/heads/} での実行は確かめるだけ）"
+          elif [ "$MODE" = check ]; then
+            DECISION="公開しません（mode=check: 作って比べるだけ）"
+          elif [ "$MODE" = force ]; then
+            PUBLISH=true
+            DECISION="公開します（mode=force）"
+          elif [ "$CHANGED" != true ]; then
+            DECISION="公開しません（変更なし）"
+          elif [ -n "$HOLD" ]; then
+            DECISION="公開しません（$HOLD）"
+          else
+            PUBLISH=true
+            DECISION="公開します"
+          fi
+          # 定期実行・auto で大きく減ったため止めたときは、この実行を失敗にして知らせる
+          FAIL_BLOCKED=false
+          if [ "$BLOCKED" = true ] && [ "$PUBLISH" != true ] && [ "$MODE" = auto ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then FAIL_BLOCKED=true; fi
+          echo "$REASON"
+          echo "$DECISION"
+          {
+            echo "CHANGED=$CHANGED"
+            echo "PUBLISH=$PUBLISH"
+            echo "FAIL_BLOCKED=$FAIL_BLOCKED"
+            echo "REASON=$REASON"
+            echo "HOLD=$HOLD"
+            echo "DECISION=$DECISION"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare the files to publish
+        if: env.PUBLISH == 'true' || env.CHANGED == 'true' || env.MODE == 'check'
+        run: |
+          # 中身が公開中と同じタイルは、公開中のファイルのバイト列をそのまま使う（前の版からの差分を小さくするため）
+          if [ -f prev/japan-highways.hwdb ]; then
+            "$DT" rebase --base prev/japan-highways.hwdb --in work/new.hwdb --out out/japan-highways.hwdb
+          else
+            cp work/new.hwdb out/japan-highways.hwdb
+          fi
+          # 公開するリリースの名前（同じ日の 2 回目は時刻も付ける。前のリリースは消さない: 前の版からの差分を作るのに使うため）
+          TAG="hwdb-${NEW_VERSION%%-*}"
+          if gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then TAG="hwdb-$NEW_VERSION"; fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          mkdir -p out
-          ./gradlew --no-daemon -q :datatool:run --args="osm --in $PWD/located.osm.gz --out $PWD/out/japan-highways.hwdb"
-          ./gradlew --no-daemon -q :datatool:run --args="manifest --base-url https://github.com/${{ github.repository }}/releases/download/hwdb-$TAG/ --out $PWD/out/hwdb-manifest.json $PWD/out/japan-highways.hwdb"
+          # 前の版（公開中の版と、最近のリリースの版）からの差分ファイル。アプリは手元の版に合う差分があれば、それだけを取る
+          mkdir -p bases
+          if [ -f prev/japan-highways.hwdb ]; then cp prev/japan-highways.hwdb bases/published.hwdb; fi
+          gh api "repos/$REPO/releases?per_page=100" --paginate \
+            --jq '.[] | select(.draft | not) | select(.tag_name | test("^hwdb-[0-9]{8}")) | select([.assets[].name] | index("japan-highways.hwdb")) | "\(.published_at) \(.tag_name)"' \
+            > bases/all.txt || echo "::warning::リリースの一覧を取得できませんでした（公開中の版からの差分だけ作ります）"
+          sort -r bases/all.txt 2>/dev/null | head -n "$PATCH_BASES" > bases/list.txt || true
+          while read -r _ T; do
+            [ -n "$T" ] || continue
+            curl -fsSL --retry 3 --retry-all-errors --retry-delay 10 --connect-timeout 30 -o "bases/$T.hwdb" \
+              "https://github.com/$REPO/releases/download/$T/japan-highways.hwdb" \
+              || { echo "::warning::$T の地図データを取得できませんでした（この版からの差分は作りません）"; rm -f "bases/$T.hwdb"; }
+          done < bases/list.txt
+          for B in bases/*.hwdb; do
+            [ -f "$B" ] || continue
+            V=$("$DT" meta --key dataVersion "$B" | tail -n 1)
+            case "$V" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]) ;; *) continue ;; esac
+            if [ "$V" = "$NEW_VERSION" ] || [ -f "out/japan-highways-from-$V.hwdp" ]; then continue; fi
+            "$DT" patch --from "$B" --to out/japan-highways.hwdb --out "out/japan-highways-from-$V.hwdp" \
+              || echo "::warning::$V からの差分を作れませんでした（この版のアプリは全体をダウンロードします）"
+          done
+          rm -rf bases
+          PATCHES=()
+          for P in out/*.hwdp; do
+            if [ -f "$P" ]; then PATCHES+=(--patch "$P"); fi
+          done
+          "$DT" manifest --base-url "https://github.com/$REPO/releases/download/$TAG/" --out out/hwdb-manifest.json \
+            --changes-file work/notice.txt "${PATCHES[@]}" out/japan-highways.hwdb
           ls -lh out
 
       - name: Prepare app id, version and signing key
+        if: env.PUBLISH == 'true'
         env:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
           APP_ID_VAR: ${{ vars.APP_ID }}
@@ -115,6 +310,7 @@ jobs:
         run: bash scripts/ci-app-env.sh
 
       - name: Build APK (and AAB) with bundled data
+        if: env.PUBLISH == 'true'
         env:
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
           UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
@@ -122,7 +318,7 @@ jobs:
           # プライバシーポリシーのページ（build-app と同じ）
           PRIVACY_URL: ${{ vars.PRIVACY_URL || format('https://github.com/{0}/blob/main/docs/PRIVACY.md', github.repository) }}
         run: |
-          mkdir -p app/src/main/assets/hwdb
+          mkdir -p app/src/main/assets/hwdb rel
           cp out/japan-highways.hwdb app/src/main/assets/hwdb/
           TASKS=":core:test :app:assembleRelease"
           if [ "$SIGNED" = true ]; then TASKS="$TASKS :app:bundleRelease"; fi
@@ -130,39 +326,117 @@ jobs:
             -Phwdb.manifestUrl=https://github.com/${{ github.repository }}/releases/download/hwdb-latest/hwdb-manifest.json \
             -Papp.id=$APP_ID -Papp.versionCode=$VERSION_CODE -Papp.privacyUrl="$PRIVACY_URL"
           # ファイルの名前に版と版番号を入れる（build-app と同じ。前に作ったファイルと取り違えないように）
-          cp app/build/outputs/apk/release/app-release.apk "out/$OUT_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "rel/$OUT_NAME.apk"
           if [ "$SIGNED" = true ]; then
-            cp app/build/outputs/bundle/release/app-release.aab "out/$OUT_NAME.aab"
+            cp app/build/outputs/bundle/release/app-release.aab "rel/$OUT_NAME.aab"
           fi
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: env.PUBLISH == 'true'
         run: |
-          gh release delete "hwdb-$TAG" --yes --cleanup-tag 2>/dev/null || true
-          FILES="out/japan-highways.hwdb out/hwdb-manifest.json out/$OUT_NAME.apk"
-          NOTE="$OUT_NAME.apk はこのデータを同梱したアプリ（版 $VERSION_NAME・版番号 $VERSION_CODE）です（スマホへ直接入れたときは Android Auto では表示されません）。"
-          if [ -f "out/$OUT_NAME.aab" ]; then
-            FILES="$FILES out/$OUT_NAME.aab"
-            NOTE="$NOTE $OUT_NAME.aab は Google Play Console のクローズド テスト・内部テスト・内部アプリ共有へ上げるためのファイルです（アプリ ID: $APP_ID）。"
-          fi
-          gh release create "hwdb-$TAG" $FILES \
-            --title "地図データ $TAG" \
-            --notes "全国の高速道路・有料道路・都市高速・主要バイパス・SA/PA・オービス（OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0）。$NOTE"
+          FILES=(out/japan-highways.hwdb out/hwdb-manifest.json)
+          for P in out/*.hwdp; do
+            if [ -f "$P" ]; then FILES+=("$P"); fi
+          done
+          FILES+=("rel/$OUT_NAME.apk")
+          if [ -f "rel/$OUT_NAME.aab" ]; then FILES+=("rel/$OUT_NAME.aab"); fi
+          {
+            echo "全国の高速道路・有料道路・都市高速・主要バイパス・SA/PA・オービス（OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0）。"
+            echo ""
+            echo "- 地図データの版: $NEW_VERSION（元データの時点: ${OSM_TIME:-不明}）"
+            if [ -n "$PREV_VERSION" ]; then echo "- 前の版: $PREV_VERSION"; fi
+            if [ -s work/notice.txt ]; then
+              echo ""
+              echo "### 前の版からの主な変更"
+              echo ""
+              sed 's/^/- /' work/notice.txt
+            fi
+            if [ -s work/diff-report.txt ]; then
+              echo ""
+              echo "<details><summary>変更の記録</summary>"
+              echo ""
+              echo '```'
+              cat work/diff-report.txt
+              echo '```'
+              echo "</details>"
+            fi
+            echo ""
+            echo "japan-highways-from-<前の版>.hwdp は、アプリが前の版から変わったところだけを取るための差分ファイルです。"
+            echo "$OUT_NAME.apk はこのデータを同梱したアプリ（版 $VERSION_NAME・版番号 $VERSION_CODE）です（スマホへ直接入れたときは Android Auto では表示されません）。"
+            if [ -f "rel/$OUT_NAME.aab" ]; then
+              echo "$OUT_NAME.aab は Google Play Console のクローズド テスト・内部テスト・内部アプリ共有へ上げるためのファイルです（アプリ ID: $APP_ID）。"
+            fi
+          } > work/notes.md
+          gh release create "$TAG" "${FILES[@]}" --title "地図データ $NEW_VERSION" --notes-file work/notes.md
           if ! gh release view hwdb-latest >/dev/null 2>&1; then
             gh release create hwdb-latest --title "地図データ（最新の目録）" --notes "アプリの「地図データを更新」が参照する目録です。" --latest=false
           fi
+          # 新しいリリースのファイルがそろってから目録を差し替える（アプリが、まだ無いファイルを取りに行かないように）
           gh release upload hwdb-latest out/hwdb-manifest.json --clobber
+          echo "PUBLISHED_URL=https://github.com/$REPO/releases/tag/$TAG" >> "$GITHUB_ENV"
+
+      # 実行結果のページに、作った版・公開したかとその理由・変更の記録を出す
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## 地図データ ${NEW_VERSION:-（作成できませんでした）}"
+            echo ""
+            echo "- 判断: **${DECISION:-（比べる前に止まりました。記録を見てください）}**"
+            if [ -n "${REASON:-}" ]; then echo "- $REASON"; fi
+            echo "- mode: $MODE / 元データの時点: ${OSM_TIME:-不明} / 公開中の版: ${PREV_VERSION:-なし}"
+            if [ -n "${PUBLISHED_URL:-}" ]; then echo "- 公開したリリース: $PUBLISHED_URL"; fi
+            if [ -s work/notice.txt ]; then
+              echo ""
+              echo "### アプリに出すお知らせ"
+              echo ""
+              sed 's/^/- /' work/notice.txt
+            fi
+            if ls out/*.hwdp >/dev/null 2>&1; then
+              echo ""
+              echo "### 前の版からの差分ファイル"
+              echo ""
+              for P in out/*.hwdp; do echo "- $(basename "$P")（$(( $(stat -c %s "$P") / 1024 )) KB）"; done
+              if [ -f out/japan-highways.hwdb ]; then echo "- （全体: $(( $(stat -c %s out/japan-highways.hwdb) / 1024 )) KB）"; fi
+            fi
+            if [ -s work/diff-report.txt ]; then
+              echo ""
+              echo "### 変更の記録"
+              echo ""
+              echo '```'
+              head -n 120 work/diff-report.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 公開しなかったが変わったとき・check のときは、作ったファイルと記録を残す（確かめるため）
+      - name: Keep the files for checking
+        if: always() && env.PUBLISH != 'true' && (env.CHANGED == 'true' || env.MODE == 'check')
+        uses: actions/upload-artifact@v4
+        with:
+          name: hwdb-check-${{ env.NEW_VERSION }}
+          path: |
+            out/
+            work/diff-report.txt
+            work/notice.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Stop when the data shrank a lot
+        if: env.FAIL_BLOCKED == 'true'
+        run: |
+          echo "::error::$HOLD。OpenStreetMap の一時的な壊れ・取得の失敗の疑いがあるので、公開しませんでした。実行結果の「変更の記録」・Artifacts で確かめ、問題なければ build-hwdb を mode=force で実行してください"
+          exit 1
 
       # 内部テストへの自動公開（PLAY_SERVICE_ACCOUNT_JSON を登録したときだけ。失敗しても地図データの公開には影響しない）
       - name: Upload to Google Play (internal testing)
-        if: env.SIGNED == 'true' && env.HAS_PLAY_JSON == 'true'
+        if: env.PUBLISH == 'true' && env.SIGNED == 'true' && env.HAS_PLAY_JSON == 'true'
         continue-on-error: true
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ env.APP_ID }}
-          releaseFiles: out/${{ env.OUT_NAME }}.aab
+          releaseFiles: rel/${{ env.OUT_NAME }}.aab
           tracks: internal
           status: completed
