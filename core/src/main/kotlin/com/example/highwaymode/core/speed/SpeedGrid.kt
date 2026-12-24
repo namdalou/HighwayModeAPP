@@ -15,6 +15,9 @@ import kotlin.math.min
  */
 internal class SpeedGrid {
     val p = DoubleArray(SIZE)
+    // p の内訳: タイヤの振動の山が見えている場合・見えていない場合（路面が荒いなど）
+    private val seen = DoubleArray(SIZE)
+    private val hidden = DoubleArray(SIZE)
     private val moved = DoubleArray(SIZE)
 
     /** [around]・[heaviest] の結果: 確率・平均・分散 */
@@ -27,6 +30,8 @@ internal class SpeedGrid {
 
     fun copyFrom(o: SpeedGrid) {
         o.p.copyInto(p)
+        o.seen.copyInto(seen)
+        o.hidden.copyInto(hidden)
     }
 
     /** 正規分布で始める */
@@ -37,7 +42,26 @@ internal class SpeedGrid {
             p[i] = exp(max(-0.5 * d * d / v, -40.0))
             s += p[i]
         }
-        for (i in p.indices) p[i] /= s
+        for (i in p.indices) {
+            p[i] /= s
+            seen[i] = p[i] * START
+            hidden[i] = p[i] - seen[i]
+        }
+    }
+
+    /** 内訳から p を作り直す（合計を 1 にする） */
+    private fun total() {
+        var s = 0.0
+        for (i in p.indices) {
+            p[i] = seen[i] + hidden[i]
+            s += p[i]
+        }
+        if (s <= 0) return
+        for (i in p.indices) {
+            p[i] /= s
+            seen[i] /= s
+            hidden[i] /= s
+        }
     }
 
     /**
@@ -45,6 +69,14 @@ internal class SpeedGrid {
      * [LEAK] の確率で、どの速さにもなりうる（見失ったときに戻れるように）。
      */
     fun move(from: Double, to: Double, gain: Double, limit: Double, blur: Double) {
+        move(seen, from, to, gain, limit, blur)
+        move(hidden, from, to, gain, limit, blur)
+        total()
+        for (i in p.indices) hidden[i] = hidden[i] * (1 - LEAK) + LEAK / SIZE
+        total()
+    }
+
+    private fun move(p: DoubleArray, from: Double, to: Double, gain: Double, limit: Double, blur: Double) {
         moved.fill(0.0)
         for (i in p.indices) {
             if (p[i] < 1e-14) continue
@@ -75,30 +107,46 @@ internal class SpeedGrid {
                 p[max(i - k, 0)] += m * kernel[k]
             }
         }
-        for (i in p.indices) p[i] = p[i] * (1 - LEAK) + LEAK / SIZE
     }
 
     /** 測定（値 z・分散 r）を掛ける */
     fun multiply(z: Double, r: Double) {
         if (r <= 0 || r > 1e6) return
-        var s = 0.0
         for (i in p.indices) {
             val d = i * DV - z
-            p[i] *= exp(max(-0.5 * d * d / r, -30.0))
-            s += p[i]
+            val w = exp(max(-0.5 * d * d / r, -30.0))
+            seen[i] *= w
+            hidden[i] *= w
         }
-        if (s > 0) for (i in p.indices) p[i] /= s
+        total()
     }
 
     /** 対数の確からしさ × power を掛ける */
     fun weigh(logLikelihood: DoubleArray, power: Double) {
-        var s = 0.0
         for (i in p.indices) {
-            p[i] *= exp(logLikelihood[i] * power)
-            s += p[i]
+            val w = exp(logLikelihood[i] * power)
+            seen[i] *= w
+            hidden[i] *= w
         }
-        for (i in p.indices) p[i] /= s
+        total()
     }
+
+    /**
+     * タイヤの振動の、対数の確からしさ × power を掛ける（null = 今回は測れない）。山は、見え続ける・見えないままのことが多いので、
+     * 「見えている」場合にだけ掛ける（見えない所で、たまたま出た山に引っ張られないように）
+     */
+    fun see(logLikelihood: DoubleArray?, power: Double) {
+        for (i in p.indices) {
+            val a = seen[i] * (1 - LOSE) + hidden[i] * FIND
+            val b = seen[i] * LOSE + hidden[i] * (1 - FIND)
+            seen[i] = if (logLikelihood == null) a else a * exp(logLikelihood[i] * power)
+            hidden[i] = b
+        }
+        total()
+    }
+
+    /** 山が見えている確率 */
+    val visible: Double get() = seen.sum()
 
     /** center ± half の中の確率・平均・分散 */
     fun around(center: Double, half: Double) {
@@ -159,5 +207,9 @@ internal class SpeedGrid {
         const val DV = 0.1
         const val SIZE = 501
         private const val LEAK = 1e-7
+        /** 山が見えなくなる・見えるようになる確率（1 秒あたり）と、はじめに見えている確率 */
+        private const val LOSE = 0.03
+        private const val FIND = 0.05
+        private const val START = 0.5
     }
 }

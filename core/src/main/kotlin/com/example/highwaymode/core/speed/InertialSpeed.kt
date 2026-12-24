@@ -98,8 +98,9 @@ class InertialSpeed {
     private var sXX = 0.0
     private var sYY = 0.0
     private var readyT = Long.MIN_VALUE
-    /** 前向きの軸を覚え直した回数（確認用） */
+    /** 前向きの軸を覚え直した回数・計算がこわれて最初からやり直した回数（確認用） */
     private var axisLost = 0
+    private var broken = 0
 
     // ---- 試し（GPS を使わなかったことにした計算）
     private var trialSec = -1
@@ -115,7 +116,8 @@ class InertialSpeed {
 
     /** 計算に使えるか（前向きの軸・傾きが分かっていて、試しの結果も悪くない） */
     val ready: Boolean
-        get() = phase == Phase.READY && readyT != Long.MIN_VALUE && (main.coasting || stepT - readyT > READY_AFTER_NS) && trialsOk
+        get() = phase == Phase.READY && readyT != Long.MIN_VALUE && (main.coasting || stepT - readyT > READY_AFTER_NS) && trialsOk &&
+            main.f.x[InertialFilter.V].isFinite()
 
     /** GPS も車速信号も使わずに計算している */
     val coasting: Boolean get() = main.coasting
@@ -138,6 +140,7 @@ class InertialSpeed {
 
     /** 加速度センサー（重力を含む生の値）[m/s²] */
     fun onAccel(t: Long, x: Double, y: Double, z: Double) {
+        if (!usable(x, y, z, ACC_MAX)) return
         vibAcc.push(t, x, y, z)
         steps.onAccel(t, x, y, z)
     }
@@ -147,6 +150,7 @@ class InertialSpeed {
      * 始めたときの補正の値を引いたまま変えないもの）を渡すのがよい
      */
     fun onGyro(t: Long, x: Double, y: Double, z: Double) {
+        if (!usable(x, y, z, GYRO_MAX)) return
         vibGyro.push(t, x, y, z)
         steps.onGyro(t, x, y, z)
     }
@@ -156,7 +160,7 @@ class InertialSpeed {
      * @param measuredAt 測った時刻 [ns]（届いた時刻ではない）
      */
     fun onSpeed(v: Double, sigma: Double, measuredAt: Long, fromVehicle: Boolean = false) {
-        if (stepT == Long.MIN_VALUE) return
+        if (stepT == Long.MIN_VALUE || !usable(v, sigma, 0.0, SPEED_MAX)) return
         if (pending.size >= 8) pending.removeFirst()
         pending.addLast(Measured(max(0.0, v), sigma, measuredAt, if (fromVehicle) 1 else 0))
         drain()
@@ -176,6 +180,16 @@ class InertialSpeed {
         stepT = Long.MIN_VALUE
         pending.clear()
         speedAt = Long.MIN_VALUE
+    }
+
+    /** 計算がこわれた（ふつうは起きない）: 覚えた傾き・軸・ジャイロのずれを捨てて、最初からやり直す */
+    private fun startOver() {
+        broken++
+        main.f.clear()
+        trial.f.clear()
+        axisKnown = false
+        lastMeasured = null
+        lostMotion()
     }
 
     private fun relevel() {
@@ -325,9 +339,10 @@ class InertialSpeed {
         for (k in 0..2) interval[k] = interval[k] / n + f.x[InertialFilter.G + k] - corrected[k]
         r /= n
         val along = (m.v - from.v) / dt
-        val side = 0.5 * (m.v + from.v) * r
+        val speed = 0.5 * (m.v + from.v)
+        val side = speed * r
         var chi = 0.0
-        correcting { chi = f.learnAxis(interval, along, side, AXIS_SIGMA * AXIS_SIGMA) }
+        correcting { chi = f.learnAxis(interval, along, side, speed, AXIS_SIGMA * AXIS_SIGMA) }
         axisSec += dt
         axisMotion += (along * along + side * side) * dt
         axisMisfit = if (chi > 30) axisMisfit + 1 else 0
@@ -335,8 +350,10 @@ class InertialSpeed {
             startAxis()
             return
         }
-        if (axisSec < 8 || axisMotion < AXIS_MIN_MOTION || f.learnedSigma > AXIS_MAX_SIGMA) return
-        if (f.learnedLength !in 0.7..1.4) {
+        // 一定の速さで走り続けていて手がかりが少ないときは、少しあいまいでも始める（残りの左右のずれは、走りながら直る）
+        val limit = min(AXIS_LATE_SIGMA, AXIS_MAX_SIGMA * (1 + max(0.0, axisSec - 60) / 120))
+        if (axisSec < 8 || axisMotion < AXIS_MIN_MOTION || f.learnedSigma > limit) return
+        if (f.learnedLength !in 0.55..1.4) {
             if (axisSec > 120 && f.learnedSigma < AXIS_MAX_SIGMA / 2) startAxis()
             return
         }
@@ -521,10 +538,15 @@ class InertialSpeed {
             // 測った車速があるときは [learnAxis] で傾きも直る。無いときは加速度の平均がほぼ重力とみなす
             if (!fresh || pairFrom == null) correcting { f.levelUnknown(main.meanAcc) }
             correcting { main.judgeStill(fresh) }
+            if (!f.healthy()) startOver()
             return
         }
         if (!fresh && !main.coasting) startCoasting()
         main.finish(fresh)
+        if (!f.healthy()) {
+            startOver()
+            return
+        }
         if (main.coasting) {
             outageTravel += speed
             trialSec = -1
@@ -656,6 +678,11 @@ class InertialSpeed {
             return
         }
         trial.finish(false, trialWheel)
+        if (!trial.f.healthy()) {
+            trialSec = -1
+            restSec = 0
+            return
+        }
         trialSec++
         for (i in TrialLog.POINTS.indices) {
             if (TrialLog.POINTS[i] != trialSec) continue
@@ -924,7 +951,9 @@ class InertialSpeed {
                 }
                 if (withWheel && f.x[v3] > 4.0 && shape(deviation) && wheel.analyze(vibAcc, vibGyro, stepT, deviation)) {
                     wheel.logLikelihood(likelihood)
-                    grid.weigh(likelihood, WheelVibration.POWER)
+                    grid.see(likelihood, WheelVibration.POWER)
+                } else {
+                    grid.see(null, 0.0)
                 }
                 if (shake.ready && !still.confirmed) {
                     shake.logLikelihood(likelihood)
@@ -1041,7 +1070,7 @@ class InertialSpeed {
         }
         if (phase == Phase.READY) {
             f.geometry()
-            out += "スマホの向き: 前後の傾きの不確かさ ±${f2(f.tiltSigma())}m/s²・加速度の合い方 ${f2(watchCorrelation())}・覚え直した回数 $axisLost・GPS の遅れ ${f2(sources[0].lag)} 秒・誤差 ${f2(sources[0].scale)} 倍"
+            out += "スマホの向き: 前後の傾きの不確かさ ±${f2(f.tiltSigma())}m/s²・加速度の合い方 ${f2(watchCorrelation())}・覚え直した回数 $axisLost${if (broken > 0) "・やり直した回数 $broken" else ""}・GPS の遅れ ${f2(sources[0].lag)} 秒・誤差 ${f2(sources[0].scale)} 倍"
         }
         out += "タイヤの回転の振動: " + if (wheel.ready) {
             "見つかりました（周長 ${String.format(Locale.US, "%.3f", wheel.circumference)}m・目立ち方 ${f0(wheel.score)}・覚えた時間 ${f0(wheel.learnedSec)} 秒" +
@@ -1049,7 +1078,8 @@ class InertialSpeed {
                 wheel.strongest().joinToString("・", "、強さ ") { "${it.first}km/h ${f1(it.second)}" }
         } else "まだ見つかっていません（目立ち方 ${f1(wheel.score)}・覚えた時間 ${f0(wheel.learnedSec)} 秒）"
         out += "GPS を使わない試し: " + trialSummary()
-        out += "センサーの届く回数: 加速度 ${f0(vibAcc.rateHz)}・ジャイロ ${f0(vibGyro.rateHz)} 回/秒・揺れ ${f(stats.gyroStd)}rad/s・${f(stats.accStd)}m/s²" +
+        val lost = max(vibAcc.lost, vibGyro.lost)
+        out += "センサーの届く回数: 加速度 ${f0(vibAcc.rateHz)}・ジャイロ ${f0(vibGyro.rateHz)} 回/秒${if (lost > 0.002) "（抜け ${f1(lost * 100)}%）" else ""}・揺れ ${f(stats.gyroStd)}rad/s・${f(stats.accStd)}m/s²" +
             (if (stopped) "・停車中" else "")
         lastOutage?.let { out += "前回の途切れ: $it" }
         return out
@@ -1068,6 +1098,11 @@ class InertialSpeed {
         const val HISTORY = 80
         val CLONES = intArrayOf(InertialFilter.V, InertialFilter.V1, InertialFilter.V2, InertialFilter.V3)
 
+        /** これより大きい値は、センサーの間違いとみなす [m/s²]・[rad/s]・[m/s] */
+        const val ACC_MAX = 400.0
+        const val GYRO_MAX = 100.0
+        const val SPEED_MAX = 200.0
+
         /** 手で動かしているとみなす回転の速さ・落ち着いたとみなす速さ [rad/s] */
         const val HANDLED_RATE = 2.0
         const val CALM_RATE = 0.6
@@ -1082,6 +1117,8 @@ class InertialSpeed {
         const val AXIS_MIN_MOTION = 3.0
         const val AXIS_MAX_SIGMA = 0.12
         const val AXIS_ROUGH_SIGMA = 0.3
+        /** 長く決まらないときに、決めてよい角度の不確かさの上限 [rad] */
+        const val AXIS_LATE_SIGMA = 0.25
         const val WATCH_MIN_MOTION = 4.0
         const val WATCH_MIN_CORR = 0.4
         const val WATCH_MEMORY_SEC = 180.0
@@ -1114,6 +1151,8 @@ class InertialSpeed {
         const val TRIAL_REST_SEC = 30
         const val MAX_TRIAL_ERROR = 5.0
 
+        /** 数として扱える、ありえる大きさの値か（数でない値は、どの比較も成り立たない） */
+        fun usable(x: Double, y: Double, z: Double, limit: Double) = abs(x) < limit && abs(y) < limit && abs(z) < limit
         fun sq(x: Double) = x * x
         fun distance(a: DoubleArray, b: DoubleArray) = sqrt(sq(a[0] - b[0]) + sq(a[1] - b[1]) + sq(a[2] - b[2]))
         fun angle(a: DoubleArray, b: DoubleArray): Double =

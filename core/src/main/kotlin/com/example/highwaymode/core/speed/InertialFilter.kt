@@ -84,6 +84,19 @@ internal class InertialFilter {
         size = o.size
     }
 
+    /** 計算がこわれていない（どの値も、数として扱えて、ありえない大きさではない） */
+    fun healthy(): Boolean {
+        for (i in 0 until size) if (!(abs(x[i]) < 1e4 && p[i * N + i] >= 0 && p[i * N + i] < 1e9)) return false
+        return true
+    }
+
+    /** 覚えたことをすべて捨てる */
+    fun clear() {
+        x.fill(0.0)
+        p.fill(0.0)
+        accel = 0.0
+    }
+
     /** 状態 i の分散を足す（疑い直すとき） */
     fun inflate(i: Int, sigma: Double) {
         p[i * N + i] += sigma * sigma
@@ -257,9 +270,10 @@ internal class InertialFilter {
      * 横の加速度 side（車速 × 左回りの角速度）で説明する。
      *   z = 重力 + (c・along − s・side) × 仮の前 + (s・along + c・side) × 仮の左
      * 向き（c・s）と重力・ジャイロのずれを一緒に求める（重力が分かっていなくても、加速と旋回で向きが分かる）。
+     * @param speed 区間の平均の車速。横の加速度は、ジャイロのずれの分だけ「車速 × ずれ」まちがうので、そのずれも一緒に求める
      * @return 予測との差の大きさ（水平の 2 方向。標準偏差の何倍か、の 2 乗の和）
      */
-    fun learnAxis(z: DoubleArray, along: Double, side: Double, r: Double): Double {
+    fun learnAxis(z: DoubleArray, along: Double, side: Double, speed: Double, r: Double): Double {
         horizontal()
         var chi = 0.0
         for (d in 0..2) {
@@ -282,6 +296,10 @@ internal class InertialFilter {
                 h[AS] = along
             }
             y -= h[AC] * x[AC] + h[AS] * x[AS]
+            if (d < 2) {
+                val q = speed * (if (d == 0) x[AS] else -x[AC])
+                for (k in 0..2) h[B + k] = q * up[k]
+            }
             if (d < 2) chi += y * y / (sensitivity(h) + r)
             update(h, y, r)
         }
@@ -408,6 +426,7 @@ internal class InertialFilter {
         val dp = variance - pi
         for (k in 0 until size) x[k] += ph[k] * dm
         for (a in 0 until size) for (b in 0 until size) p[a * N + b] += ph[a] * ph[b] * dp
+        for (k in 0 until size) if (p[k * N + k] < 1e-14) p[k * N + k] = 1e-14
     }
 
     /** 車速（いま〜3 秒前）をまとめて d だけ動かし、ほかの状態との関係を切る（別の速さに移るとき） */
@@ -483,7 +502,7 @@ internal class InertialFilter {
         private const val Q_B = 1.5e-4
         private const val Q_C = 1e-5
         private const val Q_E = 1e-4
-        private const val Q_A = 0.01
+        private const val Q_A = 0.005
         // 1 秒ごとの補正の誤差 [m/s²]
         private const val R_SIDE = 0.1
         private const val R_UP = 0.3

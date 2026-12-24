@@ -218,9 +218,25 @@ class EngineSimulationTest {
         assertTrue("方位RMS < 1.0°", m.headingRms < 1.0)
         assertTrue("トンネル内方位誤差 < 2°", m.tunnelMaxHeadingErr < 2.0)
         assertTrue("道路上位置 RMS < 8m", m.openPosRms < 8.0)
-        assertTrue("トンネル内位置誤差 < 120m", m.tunnelMaxPosErr < 120.0)
+        // タイヤの回転の振動が見えない車（慣性の計算だけ）。v2.26 までは 120m 未満だったが、それは模擬の重力センサーが理想的だったため
+        // （本物は車の加速も重力とみなすので、実車では大きくずれていた）。本物に近い条件は tyreVibrationKeepsTunnelPosition と InertialSpeedTest
+        assertTrue("トンネル内位置誤差 < 300m（5km のトンネルで 6%）", m.tunnelMaxPosErr < 300.0)
         // 順調時は「制限速度で走行」「距離÷現在速度」の半分以下の誤差
         assertTrue("ETA 誤差", m.etaTotal[0] < 0.5 * m.etaTotal[1] && m.etaTotal[0] < 0.5 * m.etaTotal[2])
+    }
+
+    /** 車速信号が無くても、タイヤの回転の振動から車速が分かれば、長いトンネルの中の位置もほとんどずれない（v2.27） */
+    @Test
+    fun tyreVibrationKeepsTunnelPosition() {
+        val worst = (7..9).maxOf { seed ->
+            val m = runSouthboundDrive(
+                "タイヤの回転の振動あり（車速信号なし）",
+                SimParams(driverRatio = 1.08, initialSpeedKmh = 95.0, tyreCircumference = 1.98), seed = seed
+            )
+            m.tunnelMaxPosErr
+        }
+        println("トンネル内位置誤差の最大: %.1fm".format(worst))
+        assertTrue("トンネル内位置誤差 < 40m（$worst m）", worst < 40.0)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.example.highwaymode.core.speed
 
 import com.example.highwaymode.core.audio.Fft
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -130,9 +131,16 @@ internal class WheelVibration {
         return true
     }
 
-    /** 回数 m・信号 c の、周波数 hz での強さ */
+    /**
+     * 回数 m・信号 c の、周波数 hz での強さ（まわりの何倍か）。
+     * [LOW_HZ] より低い所（折り返して見える分も含む）は、坂や車体のゆっくりした動きでいつも強いので、使わない（NaN）。
+     * 使うと、一定の速さで長く走ったとき（自動の速度維持など）に「3 回 × 車速 ÷ 周長 = 1 秒に届く回数」となる周長を、本物と取り違える
+     */
     private fun at(m: Int, c: Int, hz: Double): Double {
-        val x = hz * binsPerHz[c / 3]
+        val perHz = binsPerHz[c / 3]
+        val x = hz * perHz
+        val turn = x / NF
+        if (abs(turn - floor(turn + 0.5)) * NF < LOW_HZ * perHz) return Double.NaN
         val k = floor(x)
         val w = x - k
         val i = k.toInt()
@@ -151,7 +159,10 @@ internal class WheelVibration {
         learnedSec = weight.sum()
         for (m in 0 until ORDERS) for (c in 0 until CHANNELS) {
             val q = o + (m * CHANNELS + c) * CANDIDATES
-            for (j in 0 until CANDIDATES) table[q + j] += at(m, c, (m + 1) * v / (C_MIN + j * C_STEP)).toFloat()
+            for (j in 0 until CANDIDATES) {
+                val r = at(m, c, (m + 1) * v / (C_MIN + j * C_STEP))
+                table[q + j] += if (r.isNaN()) 1f else r.toFloat()
+            }
         }
     }
 
@@ -199,7 +210,7 @@ internal class WheelVibration {
             for (q in 0 until BINS) {
                 if (weight[q] <= 0) continue
                 val vq = q * BIN_MS + BIN_MS / 2
-                val w = min(weight[q], 60.0) * exp(-2.0 * kotlin.math.abs(b - q))
+                val w = min(weight[q], 60.0) * exp(-2.0 * abs(b - q))
                 num += w * raw[q * ORDERS * CHANNELS + k] * min(1.0, (vb / vq) * (vb / vq))
                 den += w
             }
@@ -230,6 +241,7 @@ internal class WheelVibration {
                 if (s < 0.05) continue
                 val m = k / CHANNELS
                 val r = at(m, k % CHANNELS, (m + 1) * v * c1)
+                if (r.isNaN()) continue
                 // 山が無い所の強さは指数分布。ときどき（[STRAY]）ほかの原因の強い山がある
                 val other = STRAY * exp(-r / 6) / 6
                 l += ln(((1 - STRAY) * exp(-r / (1 + s)) / (1 + s) + other) / ((1 - STRAY) * exp(-r) + other))
@@ -259,6 +271,8 @@ internal class WheelVibration {
         const val POWER = 0.5
         /** これより遅いと振動では測れない [m/s] */
         const val MIN_SPEED = 5.0
+        /** これより低い周波数の山は使わない [Hz] */
+        private const val LOW_HZ = 2.0
 
         private const val NF = 512
         private const val ORDERS = 3

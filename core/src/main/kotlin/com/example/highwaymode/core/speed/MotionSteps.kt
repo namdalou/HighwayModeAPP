@@ -120,6 +120,7 @@ internal class MotionSteps(private val sink: Sink) {
 /**
  * 振動を調べるための、直近の生の値（3 軸）。およそ 50Hz にそろえて [CAP] 件（7 秒以上）覚える（v2.27）。
  * 100Hz・200Hz などで届くときは、続く 2 件・4 件…を平均して 1 件にする。
+ * 端末が忙しいときなどに値が抜けたら、間を直線で補う（周波数に分けるには、等間隔に並んでいる必要があるため）。
  */
 internal class VibrationBuffer {
     val t = LongArray(CAP)
@@ -132,6 +133,14 @@ internal class VibrationBuffer {
     private var dt = 0.0
     private var seen = 0
     private var lastT = Long.MIN_VALUE
+    private val last = DoubleArray(3)
+    /** 最後の値の時刻の、ゆらぎをならした時刻からの遅れ [s]（時刻がゆれているだけの値を、抜けたと間違えないように） */
+    private var late = 0.0
+    /** 間隔が長い（値が抜けたとみなした）ことが続いた回数 */
+    private var longRun = 0
+    /** 抜けたので補った値の割合（最近の約 1,000 件。確認用） */
+    var lost = 0.0
+        private set
 
     // まとめている途中の値
     private var n = 0
@@ -153,11 +162,35 @@ internal class VibrationBuffer {
             if (d > 0.3) {
                 clear()
             } else {
-                seen++
-                dt += (d - dt) / min(seen, 100)
+                var k = if (seen < 20) 1 else max(1, ((late + d) / dt).roundToInt())
+                if (k == 1) {
+                    longRun = 0
+                } else if (++longRun > 5) {     // 抜けたのではなく、届く間隔が長くなった
+                    longRun = 0
+                    late = 0.0
+                    dt = d
+                    k = 1
+                }
+                lost *= 0.999
+                if (d <= FILL_MAX_SEC || seen < 20) {
+                    late = if (seen < 20) 0.0 else (late + d - k * dt) * 0.9
+                    dt += (d / k - dt) / min(++seen, 100)
+                    for (i in 1 until k) {
+                        val w = i.toDouble() / k
+                        add(lastT + ((time - lastT) * w).toLong(), last[0] + (a - last[0]) * w, last[1] + (b - last[1]) * w, last[2] + (c - last[2]) * w)
+                        lost += 0.001
+                    }
+                } else {
+                    late = 0.0
+                }
             }
         }
         lastT = time
+        last[0] = a; last[1] = b; last[2] = c
+        add(time, a, b, c)
+    }
+
+    private fun add(time: Long, a: Double, b: Double, c: Double) {
         if (n == 0) {
             need = if (seen < 5) 1 else max(1, (TARGET_DT / dt).roundToInt())
             firstT = time
@@ -209,6 +242,8 @@ internal class VibrationBuffer {
         const val CAP = 512
         private const val TARGET_DT = 0.02
         private const val MIN_RATE = 28.0
+        /** 抜けた値を補う、間の長さの上限 [s]（これより長い間は、途切れたものとして扱う） */
+        private const val FILL_MAX_SEC = 0.11
     }
 }
 

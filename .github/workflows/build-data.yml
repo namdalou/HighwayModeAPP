@@ -118,6 +118,12 @@ jobs:
             https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf
           )
           if [ "$SOURCE" = spare ]; then URLS=("${URLS[1]}"); fi
+          if [ "$MODE" = check ]; then
+            # 確かめるだけの実行: 配布元が「途中から」の求めに応えるか（206 なら、切れても続きから取れる）
+            for u in "${URLS[@]}"; do
+              curl -sSL --max-time 60 -o /dev/null -r 1000000-1000999 -w '途中から: %{http_code}・%{size_download} バイト・%{url_effective}\n' "$u" || true
+            done
+          fi
           if ! python3 scripts/download_osm.py --out japan.osm.pbf --used osm-source.txt --deadline-minutes 200 "${URLS[@]}"; then
             echo "::error::日本全体の OpenStreetMap のデータを取得できませんでした。公開済みの地図データはそのまま使われます"
             exit 1

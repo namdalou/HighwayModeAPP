@@ -123,7 +123,9 @@ class SimParams(
     /** 遅れのばらつき [s]（± この幅で一様。0.5 未満） */
     val gpsLatencyJitterSec: Double = 0.0,
     /** 車速信号の届く間隔のばらつき [s]（± この幅で一様） */
-    val vehicleSpeedJitterSec: Double = 0.0
+    val vehicleSpeedJitterSec: Double = 0.0,
+    /** タイヤの周長 [m]。0 でなければ、1 回転に 1 回・2 回の細かい揺れ（速さの 2 乗に比例）を加速度に足す（v2.27） */
+    val tyreCircumference: Double = 0.0
 )
 
 interface SimSink {
@@ -170,6 +172,8 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
     private var nextRotT = startNanos
     private var nextVehT = startNanos
     private var nextVehGyroT = startNanos
+    /** タイヤが回った回数 */
+    private var tyreTurns = 0.0
     private var tunnelExitT = Long.MIN_VALUE
     private var wasInTunnel = false
     /** 届くのを待っている測位（届く時刻の順） */
@@ -282,11 +286,17 @@ class TraceSimulator(path: SimPath, val params: SimParams = SimParams(), seed: I
         sink.gravity(t, upD[0] * g, upD[1] * g, upD[2] * g)
         val vib = if (v > 0.5) 0.15 else 0.02
         val ab = params.accelBias
+        var tyre = 0.0
+        if (params.tyreCircumference > 0) {
+            tyreTurns += v * h / params.tyreCircumference
+            tyre = (v / 27.8) * (v / 27.8) * (0.09 * sin(2 * Math.PI * tyreTurns) + 0.05 * sin(4 * Math.PI * tyreTurns + 0.7))
+        }
+        val up = g + tyre
         sink.accel(
             t,
-            upD[0] * g + aLong * fwdD[0] + aLat * leftD[0] + ab[0] + vib * gauss(),
-            upD[1] * g + aLong * fwdD[1] + aLat * leftD[1] + ab[1] + vib * gauss(),
-            upD[2] * g + aLong * fwdD[2] + aLat * leftD[2] + ab[2] + vib * gauss()
+            upD[0] * up + aLong * fwdD[0] + aLat * leftD[0] + ab[0] + vib * gauss(),
+            upD[1] * up + aLong * fwdD[1] + aLat * leftD[1] + ab[1] + vib * gauss(),
+            upD[2] * up + aLong * fwdD[2] + aLat * leftD[2] + ab[2] + vib * gauss()
         )
 
         // ---- 車速信号・車両ジャイロ（Android Auto）
