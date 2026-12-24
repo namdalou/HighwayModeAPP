@@ -7,14 +7,14 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.26.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.27.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
 - 利用者は日本語で依頼します。返答・README・画面の文言は日本語で書いてください。
 - 利用者は PC で直接ビルドしていません。GitHub リポジトリ **HighwayModeAPP** の main で GitHub Actions の **build-app** を手動実行し、できた AAB を Play Console の**内部アプリ共有**に上げ（v2.21 から。それまでは内部テスト）、リンクから入れて実機（スマホ＋車）で確認しています。
 - **作業が終わったら、利用者から別の指示が無い限り、コミット → プッシュ → Pull Request を作って main へマージし、main で GitHub Actions の build-app を実行するところまで行ってください**（利用者の指示。v2.4 から）。build-app が成功したら、実行結果の URL と成果物（v2.23.1 から Artifacts の `HighwayMode-app-v<版>-<版番号>` の中の `HighwayMode-v<版>-<版番号>.aab`。版番号は実行の記録の「版番号」か Summary に出る）を知らせます。利用者はその AAB を Play Console に上げます（v2.22 からクローズド テスト。内部アプリ共有に APK を上げることもある。どれも Google Play ストアが入れるので「Google Play から入れた」扱い）。
-- 地図データの作り直し（build-hwdb）は毎週自動で動くので、利用者に頼まれたときだけ手動で実行します（そのときは build-hwdb が終わってから build-app を実行する。build-app は公開済みの最新の地図データを同梱するため）。v2.25 から、build-hwdb は公開中のデータと比べて**変わったときだけ公開**する。手動実行のときは mode（auto・force・check）を選ぶ（下の「ビルドとテスト」の「地図データの公開（v2.25）」）。確かめるだけなら、作業用のブランチで mode=check（main 以外のブランチからは公開しない）。
+- 地図データの作り直し（build-hwdb）は毎週自動で動くので、利用者に頼まれたときだけ手動で実行します（そのときは build-hwdb が終わってから build-app を実行する。build-app は公開済みの最新の地図データを同梱するため）。v2.25 から、build-hwdb は公開中のデータと比べて**変わったときだけ公開**する。手動実行のときは mode（auto・force・check）と source（auto・spare。v2.27）を選ぶ（下の「ビルドとテスト」の「地図データの公開（v2.25）」「元データの取得（v2.27）」）。確かめるだけなら、作業用のブランチで mode=check（main 以外のブランチからは公開しない）。
 - 利用者は手元のフォルダ（GitHub Desktop、Windows）も使います。古いフォルダの中身で置き換えると `.github`（build-app）などが消えるので（v2.4 の直前に一度消えた）、手元で触る前に「Fetch origin → Pull origin」で main を最新にするよう案内してください。
 - 変更をまとめて渡すときは、README の先頭に「今回の更新（vX.Y）」の表（ご要望 → 対応）を追加し、それまでの「今回の更新」は「vX.Y の更新」に改名してください。版を上げるときは `versionName` も更新してください。
 
@@ -22,7 +22,7 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
 | `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`）と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール |
 
@@ -160,6 +160,20 @@
   - 状態の表示（`PanelRenderer.drawChips`）：「GPS ±」は `gpsAgeSec` が 8 秒未満の間（推測航法に入るまで）。車の GPS なら「車の GPS ±」（`HighwaySnapshot.gpsFromVehicle`）。
   - 確認用：開発者向け設定の「位置と速度（確認用）」（`EngineHost.positionReport` → `HighwayEngine.positionReport`：GPS の状態・間隔と遅れ・途切れたとみなす時間と回数・止まっていた tick・測位の数・最後の測位・車速信号の間隔と数・速度と出どころ・遅れの補正、衛星の数・電池の節約の段階）。まだ切り替わると言われたら、その場面のコピーをもらう。
   - テストは `GpsStabilityTest`（`TraceSimulator` の `SimParams.gpsLatencySec`・`gpsLatencyJitterSec`・`vehicleSpeedJitterSec` で遅れ・揺らぎを作る。既定 0 で、ほかのテストの入力は変わらない）。1.3 ± 0.45 秒の遅れで、直す前の決まりなら 1,600 回以上の tick が「途切れた」になる入力で 0 回。
+- **GPS も車速信号も無いときの車速の推定（v2.27。`core/speed/InertialSpeed`）**：利用者の報告「車速推定を行っている場合だと、実際の車速との乖離が徐々に大きくなっている。モーションセンサや加速度などもうまく使い、長いトンネルでも乖離が小さく（無く）なるように。ほかに良い方法があればそれも」。原因は、Android の重力センサー（ジャイロと加速度の合成）が車の加速・減速を約 1 秒で重力に取り込むこと。v2.26 まではその値で重力を引いた加速度（`ForwardAxisEstimator`。v2.27 で削除）を足していたので、加減速はほとんど残らず、ずれだけがたまった。いまは:
+  - **入力**：加速度センサーとジャイロの生の値だけ（`HighwayEngine.onAccel`・`onGyro` の raw）。`SensorInput` は `TYPE_GYROSCOPE_UNCALIBRATED`（無ければ `TYPE_GYROSCOPE`）を**今までと同じ間隔**で読み、最初に届いた端末の補正値だけを引いて以後変えない（端末が途中で補正を変えると推定が乱れる。補正を引かないと停車の判定・方位が狂う）。**センサーの種類・間隔・GPS の使い方は増やしていない**（電池の指示を守る。計算は走行 1 秒あたり約 1ms（PC で測った値））。
+  - **慣性の計算**（`InertialFilter`。0.1 秒ごと）：車速 V・重力の向き G(3)・ジャイロのずれ B(3)・取り付けの軸の混ざり C(3)・前向きの左右のずれ E・1〜3 秒前の車速の写し V1〜V3 のカルマンフィルタ。前後の加速度を足し、「車は横すべりしない」から、カーブの横の加速度 ÷ 旋回の速さでも車速を直す。遅れて届く GPS の速度は写しで過去の時刻と比べる。
+  - **前向きの軸を覚える**（`Phase.AXIS`・`InertialFilter.learnAxis`）：1.7 秒ごとの車速の変化（前後）・車速 × 旋回（左右）を加速度と比べる。ジャイロのずれは「車速 × ずれ」だけ横の加速度に出るので、それも式に入れている（入れないと、一定の速さで走り続ける間はいつまでも決まらない）。走り出して 60 秒で 75%・90 秒で 93%・120 秒で 97% が使える状態になる。上向きが 13° 以上変わったら覚え直す（置き直し）。
+  - **タイヤの回転の振動**（`WheelVibration`。1 秒ごと）：車速 ÷ 周長 × 1〜3 回の細かい振動を、加速度 3 軸・ジャイロ 3 軸の直近 6 秒の波形から探す（窓の中の速さの変化は、慣性の計算の形で伸び縮みさせて消す）。**車速を直接測るので、時間がたってもずれない**。周長（1.60〜2.40m）と速さごとの強さは、車速が分かっている間に覚える（約 1〜2 分）。`LOW_HZ` 2.0 は、一定の速さで走る間に、車体のゆれをまちがった周長と取り違えないため。
+  - **車速の候補の確率**（`SpeedGrid`。0〜50m/s を 0.1m/s ごと）：慣性の計算で動かし、振動の確からしさを掛ける。「振動が見える・見えない」の 2 段を持ち（`LOSE` 0.03・`FIND` 0.05）、見えない間は慣性だけで進む。結果を慣性の計算に戻し、4 秒続けて大きく離れたら確率の大きい方へ移る。揺れの大きさ（`SHAKE_*`）は、遅い所の弱い手がかり。
+  - **停車の検知**：1 秒の揺れを 0.5 秒ごとに見て、4 回続けて小さければ車速 0（約 2.5 秒）。重力の向き・ジャイロのずれも取り直す。しきい値は、車速が分かっている間に合わせる（`QuietLevel`）。
+  - **試し**（`runTrial`）：GPS か車速信号が届いている間、60 秒ずつ「届かなかったことにした計算」を並べて動かし、10・30・60 秒後の差を記録する。30 秒後の差の中央値が 5m/s 以上なら使わない（`ready` にならず、v2.26 までと同じく直前の速さのまま）。振動を使うと悪くなる端末・車では振動を使わない（`useWheel`）。
+  - **エンジンとのつなぎ**：`estimating`（GPS が途切れ、車速信号も新しくなく、`inertial.ready`・`coasting`）の間だけ `SpeedFilter.follow`。GPS が戻ったら `loosen`（σ 3m/s）で GPS にすぐ合わせる。車速信号があるときは今までどおり車速信号が主で、推定の方も車速信号で学ぶ。
+  - **覚えたこと（向き・ずれ・周長）は保存しない**（アプリの起動ごとに覚え直す。置き方・車が変わっても困らないため）。値が抜けたら（0.11 秒まで）前後の値でつなぎ、数でない値・ありえない値は捨てる（`VibrationBuffer`・`usable`）。
+  - **成績**（公開の走行の記録 comma2k19。車 2 台・8 回・約 150 分。途中から GPS を止めることを約 110 回）：1 分後・5 分後の差の中央（9 割の値）は、v2.26 が 10（43）・22（96）km/h、v2.27 が 0.4（2.3）・0.4（5.0）km/h。54km/h 以上が続く場合は 5 分後 0.3（0.9）km/h・距離の差 0.1%（0.5%）。15 分に延ばしても大きくならない。振動が見えない場合（慣性と停車だけ）は 3.8（10.6）km/h。覚える前（走り出して 40 秒）に途切れた場合は、1 分後 2.1（15.9）km/h。
+  - **確かめ方**：作業用フォルダで comma2k19（Hugging Face の `commaai/comma2k19` の `raw_data/Chunk_N.zip` から、加速度・ジャイロ・車輪の速さ・GPS だけを範囲指定で取る。1 分ごとに区切られた記録）を、重力センサーのまね（AOSP の `Fusion.cpp` と同じ計算）つきでエンジンに流し、途中から GPS を渡すのを止めて車輪の速さと比べた。リポジトリのテストは `InertialSpeedTest`（合成した走行。タイヤの振動あり・なし、渋滞、センサーの間隔、値の抜け、一定の速さ、置き直し、停止と再開、こわれた値）と `EngineSimulationTest.tyreVibrationKeepsTunnelPosition`。`freeFlowDrive…` のトンネルの位置の許容は 120m → 300m にした（模擬の重力センサーが理想的だったので 31m と出ていただけ。いまは重力センサーを使わず、この試験の走行にはタイヤの振動が入っていない）。
+  - **合わないと言われたら**：開発者向け設定の「位置と速度（確認用）」のコピー（トンネルを出たあと）をもらう。「前回の途切れ」（秒数・距離・戻ったときの差）、「タイヤの回転の振動」（見つかったか・周長・目立ち方）、「GPS を使わない試し」（10・30・60 秒後の差）、「スマホの向き」（覚え直した回数）、「センサーの届く回数」（約 50 回/秒か・抜け）を見る。振動が見つからない車・置き方では、振動の弱さ（置き方）か `WheelVibration` の `MIN_SCORE`・`C_MIN`〜を見直す。
+  - 入れなかったもの：マイク（ロードノイズ。権限・プライバシー）、気圧・明るさのセンサー、間隔を上げること（電池）、地図のカーブとの照合（直線のトンネルでは効かず、効く場面ではカーブの横の加速度で足りる）。
 - **更新と設定の引き継ぎ（v2.19）**：利用者の指示「Play ストアで公開するので、Play ストアと APK のどちらで入れて更新しても、API キー・オービスのファイル・Shizuku の権限・スペアナなどの設定が引き継がれるように」。
   - 保存場所：設定は SharedPreferences の `highway_mode`（`Prefs`。API キー `traffic_key_<取得元>` もここ）と `spectrum`（`SpectrumStyle`・`ShizukuHelper`・`MediaResumer` など）、登録したオービスは `files/user_cameras.csv`（`UserCameraStore`）。地図データ（`files/hwdb`）・キャッシュ（`files/tiles`）・`spectrum_audio_sessions` は端末ごと。**同じアプリ ID・同じ署名の更新では全部残る**。消えるのはアンインストール（Play ストアの版はアプリ署名鍵、build-app の APK はアップロード鍵で署名されるので、両者の切り替えはアンインストールが要る）。
   - ①自動バックアップ：`android:allowBackup="true"`（v2.18 までは false）、`res/xml/backup_rules.xml`（Android 11 以前）・`data_extraction_rules.xml`（12 以降。クラウドと機種変更の移行）で、上の 2 つの設定ファイルと `user_cameras.csv` だけを入れる（ほかは入れない）。**端末内に新しく保存するものを増やしたら、ここに入れるか決める**。
@@ -191,7 +205,7 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.26.0 時点で 147 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.27.0 時点で 157 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
@@ -205,7 +219,12 @@
     - SA/PA のリレーションの組み立て（`OsmXmlLoader`）: リレーションの番号順・メンバーの並び順にした（v2.24 まではウェイ → リレーションの HashMap で、並びが表の大きさで変わり、1 本のウェイを 2 つのリレーションで使えなかった）。
     - 確かめ方: 作業用フォルダで、公開済みの 11/12・11/15・12/07 のデータの比較・書き直し・差分・組み立て（バイト単位で同じ）、build-data.yml の比べる〜目録を作る手順を手元で動かした（同じ中身 → 公開しない、3 週間前の中身 → 差分 6 つ、区画の 5% を消す → 止める）。作業用のブランチで build-hwdb を mode=check で動かし（2026-12-12）、元データの時点の読み取り・公開中の 12/07 版との比較（70 区画）・書き直し・差分 6 つ（12/07 から 1.5 MB）・目録までを確かめ、Artifacts の差分ファイルを手元の 11/12・11/16・12/07 の版に当てるとバイト単位で同じになった（Artifacts は `gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip` で取れた）。テストは `HwdbUpdateTest`。
   - **build-app（v2.25）**：公開済みの地図データを取れないときは失敗にする（v2.24 までは警告だけで、地図データの無いアプリができた）。Summary に同梱した地図データの版。
-  - **元データの取得（v2.23.1）**：2026-11-22・11-30 の定期実行が、Geofabrik（`download.geofabrik.de`）につながらずに失敗した（curl の exit 7。`--retry` は既定では接続の失敗を再試行しない）。いまは `--retry-all-errors`（6 回・60 秒おき）で再試行し、取れなければ予備の OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。**この作業環境からは確かめられていない URL**）から取る。500MB より小さいファイルは使わない。まだ失敗するときは、実行の記録の「取得:」「取得元:」の行を見る。
+  - **元データの取得（v2.27。`scripts/download_osm.py`）**：いつもの配布元は Geofabrik（`download.geofabrik.de`。約 2.6GB）、予備は OpenStreetMap France（`download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf`。約 2.9GB）。それまでの失敗: 2026-11-22・11-30 はつながらない（curl の exit 7。v2.23.1 で再試行と予備を足した）、12/14 は遅すぎ（0.3〜0.5MB/秒）て 53% で切れ、curl がはじめから取り直して時間切れ（150 分）。いまは:
+    - 切れたら**続きから**（Range ＋ If-Range。全体の大きさ・ETag／更新日時が変わっていたら、はじめから）。60 秒なにも届かなければ切れたとみなす。`latest` の転送先（日付の付いたファイル）を覚えて、同じファイルの続きを取る。
+    - いまの速さで残りが 25 分（`--slow-minutes`）より長い・つながらない・何度も切れるときは、ほかの配布元へ。どちらも遅ければ早く終わる方。取りかけのファイルは残す。
+    - 終わったら大きさ（500MB 以上）・MD5（`.md5` があれば）・先頭（OSM のファイルか）を確かめる。取得は 200 分（`--deadline-minutes`）まで、ジョブは 240 分まで。どこから取ったかは Summary の「元データの取得元」。
+    - 手動実行の source=spare で予備だけから取れる（作業用のブランチの mode=check で確かめられる）。check-bypass・`scripts/build-hwdb.sh` も同じ部品を使う（Python 3 が要る）。
+    - 試験: `python3 scripts/test_download_osm.py`（切れる・遅い・入れ替わる・つながらない をまねたサーバー。19 件・約 10 秒。mode=check の実行でも動く）。mode=check の記録には、それぞれの配布元が続きから取れるか（「途中から: 206」）も出る。2026-12-24 の実行で、**どちらの配布元も 206（続きから取れる）**と確かめた（取得は Geofabrik が約 4 分、OpenStreetMap France が約 2 分）。遅いとき・切れたときの切り替えが、本物の配布元で働いたことはまだない。
 - **IC の入口側（v2.17。`FacilityExtractor.resolveEntrances`）**：利用者の報告「バイパスで、IC の出口を過ぎて消えたあと、同じ IC の合流側（下道からの入口）をもう一度 IC として表示した」。原因は OSM の IC の名前の付いた分岐ノードが入口の合流点にもある（「○○IC」「○○IC入口」。`FacilityNameParser` は「入口」を外して同じ IC として読む）こと。IC・SIC の地点ごとに、60m（`Params.rampNearDist`）以内の頂点に本線から出るランプがあれば出口、合流するランプだけなら入口、どちらも無ければ名前の「出口」「入口」（`Parsed.entryWord`）で決め、入口・不明の地点は、同じ車線の前後 3km（`entrancePairDist`。`walkRoad`）に同じ IC の出口があれば消す（入口の地点は、不明の地点（出口の分岐ノードが分岐から離れて登録されたもの）も出口とみなす）。入口だけなら「出口なし」の写し（id + "e"）にする。エンジンでも、通過した IC（いちばん近い前方の IC が一覧から消え、その位置を走り過ぎた）と同じ種別・名前の IC を、同じ向き（90° 以内）で 3km（`REPASS_SUPPRESS_M`）走るまで出さない（`passedIcs`・`notePassedIc`）。テストは `IcEntranceTest`（直す前のコードでは「豊川IC→見附IC→豊川IC→…」と繰り返し出ることを確かめた）。
 - **SA・PA・JCT の判定（v2.24。`FacilityExtractor`・`FacilityNameParser`）**：利用者の報告「IC はほぼ問題ないが、一般道の店舗が SA になる」「JCT の表示で IC がすべて同じ名前で埋まる」。判定は端末の中で地図データ（OSM の生データ）から行う（`GraphBuilder.build` → `FacilityExtractor.attach`）ので、地図データの作り直しは要らない。いまの決まり:
   - 区域（`highway=services` / `rest_area`）を名前で `AreaKind` に分ける（SAPA：○○SA・○○PA・ハイウェイオアシス／MICHI：道の駅／OTHER：そのほかの名前（トラックステーション・ドライブイン・駐車場・店）／UNNAMED）。SA・PA は ①その車線から分かれるランプが区域に入る ②区域が本線のすぐ左側 ③区域が本線にかかっている のどれかで、その向きの施設。道の駅・そのほかは、ランプがその区域で終わる（本線から直接入れる）ときと、バイパスのすぐ左側にあるときだけ（道の駅は `FacilityType.MICHINOEKI`、バッジ「道の駅」。`isRestArea` に入る）。名前の無い区域・SA の中の店などは、`aliasDist`（600m）以内の SA・PA の一部（設備はその SA・PA に入れる）で、別の施設にしない。
@@ -233,9 +252,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.26.0 時点）
+## 実機で未確認の点（v2.27.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.27 で入れたもの:
+
+- 車速の推定: 利用者のスマホ・車・置き方で、**タイヤの回転の振動が見つかるか**（「位置と速度（確認用）」の「見つかりました（周長 …）」。確かめたのは公開の記録の 2 車種だけ）。長いトンネルを出たときの「前回の途切れ」の差。センサーが約 50 回/秒で届くか・抜けが無いか（電池の節約・メーカーの制限で間引かれることがある）。Android Auto で車速信号が届く車では、今までどおり車速信号が使われるか。トンネルの中の渋滞・停車で 0km/h になるか。ポケットや、ぐらつく置き方のとき（振動が見えないか、置き直しとみなして覚え直しを続けないか）。
+- 補正しないジャイロ（`TYPE_GYROSCOPE_UNCALIBRATED`）に替えたことで、方位・停車の判定が今までどおりか（値の補正は同じになるようにしてある）。
+- 地図データの元データの取得: 定期実行（毎週月曜 3:17。次は 2026-12-28）で成功するか。遅い・切れるときの切り替えは、まねたサーバーでしか確かめていない。
 
 v2.26 で入れたもの:
 
@@ -244,7 +269,7 @@ v2.26 で入れたもの:
 
 v2.25 で入れたもの:
 
-- build-hwdb の新しい手順は、2026-12-21（月曜）の定期実行で働いた: 公開中の 12/07 版と比べて「変わりました」（1,830 区画中 119）→ `hwdb-20261221` を公開。元データの時点も取れ、差分ファイル 6 つ（12/07 版から 2.4 MB〜11/02 版から 5.0 MB。全体は 7.3 MB）・目録の `changes`・リリースの説明も想定どおり。**その前の 12/14 の実行は、制限時間（150 分）で打ち切られた**: Geofabrik がとても遅く（0.3〜0.5 MB/秒）、1 回目の取得が 48 分・53% で切れ、curl が最初から取り直して 96% で時間切れ（公開中のデータはそのまま）。まだ直していない（途中から続ける・遅いときは予備の配布元に切り替える、が候補）。変更が無い週に「公開しません（変更なし）」で成功するかは、まだ起きていない。
+- build-hwdb の新しい手順は、2026-12-21（月曜）の定期実行で働いた: 公開中の 12/07 版と比べて「変わりました」（1,830 区画中 119）→ `hwdb-20261221` を公開。元データの時点も取れ、差分ファイル 6 つ（12/07 版から 2.4 MB〜11/02 版から 5.0 MB。全体は 7.3 MB）・目録の `changes`・リリースの説明も想定どおり。**その前の 12/14 の実行は、制限時間（150 分）で打ち切られた**: Geofabrik がとても遅く（0.3〜0.5 MB/秒）、1 回目の取得が 48 分・53% で切れ、curl が最初から取り直して 96% で時間切れ（公開中のデータはそのまま）。v2.27 で直した（上の「元データの取得」）。変更が無い週に「公開しません（変更なし）」で成功するかは、まだ起きていない。
 - アプリ: 起動時の「新しい地図データがあります」に「変わったところだけ ○ MB」と主な変更が出るか。更新で差分から組み立てられるか（通知の「変わったところをダウンロード中」、終わったら「更新しました（… 作成・変わったところだけ ○ MB）」）。手元の版が古すぎて差分が無いとき・差分が合わないときに全体をダウンロードするか。最新のときに「最新の地図データです」と出るか。
 - build-app が、地図データを取れないときに失敗になるか（ふだんは成功し、Summary に同梱した地図データの版が出るか）。
 
