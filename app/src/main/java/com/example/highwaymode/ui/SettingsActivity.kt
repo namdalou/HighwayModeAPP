@@ -228,7 +228,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         val swatch = View(this).apply {
             layoutParams = ViewGroup.LayoutParams(ui.dp(34), ui.dp(34))
         }
-        val colorRow = ui.actionRow(mu, "色", "ジャケットの色・12 色・虹色・好きな色（カラーコード）", right = swatch) {
+        val colorRow = ui.actionRow(mu, "色", "ジャケットの色・グラデーション（ゆっくり変わる）・12 色・虹色・好きな色", right = swatch) {
             SpectrumPickers.chooseColor(this) { spectrumChanged() }
         }
         // アナログメーターの設定（v2.14。メーターを選んでいるときだけ出す）

@@ -14,6 +14,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import com.example.highwaymode.core.color.ColorFlow
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -45,30 +46,44 @@ class SpectrumPainter(private val n: Int) {
 
     // ================================================================== 色
 
-    private val colBottom = IntArray(n) { Color.rgb(0, 90, 200) }
-    private val colTop = IntArray(n) { Color.rgb(40, 190, 245) }
+    private val bandBottom = IntArray(n) { Color.rgb(0, 90, 200) }
+    private val bandTop = IntArray(n) { Color.rgb(40, 190, 245) }
+    /** 色の表（下・上）。ふつうの色は帯ごとの色、「グラデーション」（v2.26）は色の輪の全部の色 */
+    private var colBottom = bandBottom
+    private var colTop = bandTop
+    /** 帯ごとの色が、色の表の何番目か（ふつうの色は帯の番号そのもの） */
+    private val bandColor = IntArray(n) { it }
     private var uniform = true
+    /** 「グラデーション」（時間とともに色が進む）で描いている */
+    private var flow = false
+    private var flowTick = -1
     /** ピーク（上の色を白に寄せた色。どの色でも、バーより少し明るく見える） */
     private var peakColor = Color.rgb(215, 225, 235)
-    /** 色が変わるたびに増える（模様の作り直しの判断） */
+    /** 色の表が変わるたびに増える（色ごとの模様の作り直しの判断） */
     private var colorsVersion = 0
+    /** 帯の色が変わるたびに増える（「グラデーション」で色が進んだときも。全部の帯をまとめた 1 つの絵の作り直しの判断） */
+    private var bandsVersion = 0
+
+    /** 帯 i の色が、色の表の何番目か */
+    private fun colorOf(i: Int): Int = if (uniform) 0 else bandColor[i]
 
     /** 帯ごとの色（下・上）。前と同じなら何もしない */
     fun setColors(bottoms: IntArray, tops: IntArray) {
-        var same = true
-        for (i in 0 until n) {
-            if (colBottom[i] != bottoms[i] || colTop[i] != tops[i]) {
+        var same = !flow
+        if (same) for (i in 0 until n) {
+            if (bandBottom[i] != bottoms[i] || bandTop[i] != tops[i]) {
                 same = false
                 break
             }
         }
         if (same) return
-        System.arraycopy(bottoms, 0, colBottom, 0, n)
-        System.arraycopy(tops, 0, colTop, 0, n)
+        System.arraycopy(bottoms, 0, bandBottom, 0, n)
+        System.arraycopy(tops, 0, bandTop, 0, n)
+        flow = false
+        colBottom = bandBottom
+        colTop = bandTop
+        for (i in 0 until n) bandColor[i] = i
         uniform = (1 until n).all { colBottom[it] == colBottom[0] && colTop[it] == colTop[0] }
-        // ピークは上の色を白に寄せた色（どの色でも、バーより少し明るく見える）
-        peakColor = mix(colTop[n / 2], Color.WHITE, 0.55f)
-        carAudio.setColors(colBottom, colTop, uniform)
         coarse?.let { co ->
             for (j in 0 until COARSE_BANDS) {
                 val i = j * n / COARSE_BANDS
@@ -78,6 +93,36 @@ class SpectrumPainter(private val n: Int) {
             co.setColors(cBottom, cTop)
         }
         colorsVersion++
+        bandsChanged()
+    }
+
+    /**
+     * 「グラデーション」（v2.26）: 色の輪（[ColorFlow]）の上を時間とともに進む色で描く。
+     * 毎フレーム呼んでよい（位置が同じなら何もしない）。色が進んでも、色ごとの模様（段の絵など）は作り直さず、
+     * 帯がどの色を使うかだけを変える（作り直すと、色が進むたびに描画が重くなるため）
+     * @param tick いまの位置（[ColorFlow.tickAt]）
+     */
+    fun setFlow(tick: Int) {
+        if (flow && tick == flowTick) return
+        if (!flow) {
+            flow = true
+            uniform = false
+            colBottom = ColorFlow.bottoms
+            colTop = ColorFlow.tops
+            colorsVersion++
+        }
+        flowTick = tick
+        for (i in 0 until n) bandColor[i] = ColorFlow.step(tick, i, n)
+        coarse?.setFlow(tick)
+        bandsChanged()
+    }
+
+    private fun bandsChanged() {
+        val mid = colorOf(n / 2)
+        // ピークは上の色を白に寄せた色（どの色でも、バーより少し明るく見える）
+        peakColor = mix(colTop[mid], Color.WHITE, 0.55f)
+        carAudio.setColors(colBottom[mid], colTop[mid], uniform)
+        bandsVersion++
     }
 
     // ================================================================== 24 本で描く表示（v2.13）
@@ -132,15 +177,19 @@ class SpectrumPainter(private val n: Int) {
      * @param segUnit LED の 1 段の高さ（隙間込み）
      * @param dtSec 前のフレームからの経過（メーターの針の動き）
      * @param raw 帯ごとの強さ（高さに伸ばして 1 で切る前の値）。メーターの入力に使う（無ければ vis）
+     * @param gridW ブロックの本数・段数を決める区画の大きさ（v2.26）。音楽だけの画面では描く区画 r と同じ。2 画面では
+     *   音楽だけの画面のスペアナの区画で、同じ数のブロックを r の大きさに合わせて描く（本数・段数・上下の動きが同じになる）
+     * @param gridScale その区画の 1 単位あたりの画素数
      */
     fun draw(
         c: Canvas, r: RectF, style: Int, vis: FloatArray, peak: FloatArray,
-        scale: Float, segUnit: Float, dtSec: Float, raw: FloatArray? = null
+        scale: Float, segUnit: Float, dtSec: Float, raw: FloatArray? = null,
+        gridW: Float = r.width(), gridH: Float = r.height(), gridScale: Float = scale
     ) {
         if (r.width() <= 2f || r.height() <= 2f || scale <= 0f) return
         animating = false
         if (style == SpectrumStyle.VISUAL_LED) {
-            drawLed(c, r, vis, peak, scale, segUnit)
+            drawLed(c, r, vis, peak, scale, segUnit, gridW, gridH)
             return
         }
         // 昔のカーオーディオの再現（本数・色・動き・ピークの動きは CarAudioPainter が持つ）
@@ -150,7 +199,7 @@ class SpectrumPainter(private val n: Int) {
                 SpectrumStyle.VISUAL_CA_EQ -> CarAudioPainter.STYLE_EQ
                 else -> CarAudioPainter.STYLE_BLUE
             }
-            carAudio.draw(c, r, st, vis, scale, dtSec)
+            carAudio.draw(c, r, st, vis, scale, dtSec, gridH)
             animating = carAudio.animating
             return
         }
@@ -161,7 +210,7 @@ class SpectrumPainter(private val n: Int) {
             toCoarse(peak, cPeak, useMax = true)
             val cr = if (raw != null) cRaw.also { toCoarse(raw, it, useMax = false) } else null
             co.oneMeter = oneMeter
-            co.draw(c, r, style, cVis, cPeak, scale, segUnit, dtSec, cr)
+            co.draw(c, r, style, cVis, cPeak, scale, segUnit, dtSec, cr, gridW, gridH, gridScale)
             animating = co.animating
             return
         }
@@ -173,7 +222,7 @@ class SpectrumPainter(private val n: Int) {
             SpectrumStyle.VISUAL_BARS -> drawBars(c, r, vis, peak, mirror = false)
             SpectrumStyle.VISUAL_MIRROR -> drawBars(c, r, vis, peak, mirror = true)
             SpectrumStyle.VISUAL_LINE -> drawLine(c, r, vis, peak)
-            SpectrumStyle.VISUAL_DOTS -> drawDots(c, r, vis, peak, scale)
+            SpectrumStyle.VISUAL_DOTS -> drawDots(c, r, vis, peak, scale, gridW, gridH, gridScale)
             SpectrumStyle.VISUAL_METER -> drawMeters(c, r, raw ?: vis, scale, blue = false, dtSec = dtSec)
             else -> drawMeters(c, r, raw ?: vis, scale, blue = true, dtSec = dtSec)
         }
@@ -187,9 +236,12 @@ class SpectrumPainter(private val n: Int) {
 
     // ================================================================== 段の模様（LED）
 
+    /** 色の表の大きさの上限（模様は色ごとに覚えておく） */
+    private val maxColors = max(n, ColorFlow.STEPS)
+
     /**
      * 段の模様: 幅 1 画素・高さ = 全段分の画像に、段ごとの色（下の濃い色 → 上の明るい色）と段の隙間（透明）を描く。
-     * 画面の画素と 1 対 1 で重なるよう、描く倍率に合わせて作る（区画・色が変わったときだけ）。
+     * 画面の画素と 1 対 1 で重なるよう、描く倍率に合わせて作る（区画・色の表が変わったときだけ）。
      */
     private class SegCache(n: Int) {
         val shaders = arrayOfNulls<BitmapShader>(n)
@@ -199,26 +251,24 @@ class SpectrumPainter(private val n: Int) {
         var seg = -1f
         var scale = -1f
         var ver = -1
-        var uni = false
     }
 
-    private val ledCache = SegCache(n)
+    private val ledCache = SegCache(maxColors)
 
     /** 区画・色が変わっていたら、段の模様を捨てる（1 フレームに 1 回） */
     private fun SegCache.check(rows: Int, unit: Float, segH: Float, scale: Float) {
-        if (rows != this.rows || unit != this.unit || segH != seg || scale != this.scale || colorsVersion != ver || uniform != uni) {
+        if (rows != this.rows || unit != this.unit || segH != seg || scale != this.scale || colorsVersion != ver) {
             for (k in shaders.indices) shaders[k] = null
             this.rows = rows
             this.unit = unit
             seg = segH
             this.scale = scale
             ver = colorsVersion
-            uni = uniform
         }
     }
 
-    private fun SegCache.shader(i: Int): BitmapShader? {
-        val idx = if (uniform) 0 else i
+    /** 色の表の idx 番目の色の模様 */
+    private fun SegCache.shader(idx: Int): BitmapShader? {
         shaders[idx]?.let { return it }
         val cb = colBottom[idx]
         val ct = colTop[idx]
@@ -255,17 +305,21 @@ class SpectrumPainter(private val n: Int) {
      * 段の間隔 = segUnit（点灯は 72%）、列の間隔 = 段の間隔 ÷ [LED_ROW_PER_COL]（列の隙間はその 22%）。
      * 横に広い区画では、ブロックを大きくせず本数を増やす（24〜[LED_MAX_COLS] 本。帯の数（48）と本数が違うときは、
      * 帯の間をなめらかにつなぐ／2 本をまとめる）。
-     * v2.11 はバーの幅から段の高さを決めていたので、横画面ではブロックが縦画面の 2 倍近い大きさになっていた
+     * v2.11 はバーの幅から段の高さを決めていたので、横画面ではブロックが縦画面の 2 倍近い大きさになっていた。
+     * v2.26: 本数・段数は gridW・gridH（音楽だけの画面のスペアナの区画）で決め、描く区画の大きさに合わせる。
+     * v2.25 までは描く区画の座標で決めていたので、座標の 1 単位が小さい 2 画面ではブロックが細かく・段が多くなっていた
      */
-    private fun drawLed(c: Canvas, r: RectF, vis: FloatArray, peak: FloatArray, scale: Float, segUnit: Float) {
+    private fun drawLed(
+        c: Canvas, r: RectF, vis: FloatArray, peak: FloatArray, scale: Float, segUnit: Float, gridW: Float, gridH: Float
+    ) {
         val x0 = r.left
         val y1 = r.bottom
-        val unit = segUnit
-        val segH = unit * 0.72f
-        val rows = ((r.height() + unit - segH) / unit).toInt()
+        val rows = ((gridH + segUnit - segUnit * LED_LIT) / segUnit).toInt()
         if (rows <= 0) return
-        val colPitch = unit / LED_ROW_PER_COL
-        val m = (r.width() / colPitch).toInt().coerceIn(LED_MIN_COLS, LED_MAX_COLS)
+        val m = (gridW / (segUnit / LED_ROW_PER_COL)).toInt().coerceIn(LED_MIN_COLS, LED_MAX_COLS)
+        // 描く区画の高さが違うときは、同じ段数を区画の高さに合わせる
+        val unit = if (r.height() == gridH) segUnit else segUnit * r.height() / gridH
+        val segH = unit * LED_LIT
         val gap = max(1.5f, r.width() / m * 0.22f)
         val barW = (r.width() - gap * (m - 1)) / m
         ledCache.check(rows, unit, segH, scale)
@@ -278,12 +332,12 @@ class SpectrumPainter(private val n: Int) {
             val f = u - i0
             val v = vis[i0] + (vis[i1] - vis[i0]) * f
             val pk = peak[i0] + (peak[i1] - peak[i0]) * f
-            val ci = if (uniform) 0 else (u + 0.5f).toInt().coerceIn(0, n - 1)
+            val ci = colorOf((u + 0.5f).toInt().coerceIn(0, n - 1))
             val sh = ledCache.shader(ci)
             if (sh != null && sh !== placed) {
                 // 模様の 1 画素 = 画面の 1 画素、模様の下端 = バーの根元
                 matrix.setScale(1f / scale, 1f / scale)
-                matrix.postTranslate(0f, y1 - ledCache.heights[if (uniform) 0 else ci] / scale)
+                matrix.postTranslate(0f, y1 - ledCache.heights[ci] / scale)
                 sh.setLocalMatrix(matrix)
                 placed = sh
             }
@@ -317,29 +371,27 @@ class SpectrumPainter(private val n: Int) {
 
     // ================================================================== なめらかなバー・ミラー
 
-    private val barShaders = arrayOfNulls<LinearGradient>(n)
+    private val barShaders = arrayOfNulls<LinearGradient>(maxColors)
     private var bkTop = Float.NaN
     private var bkBottom = Float.NaN
     private var bkMirror = false
     private var bkVer = -1
-    private var bkUni = false
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 区画・色が変わっていたら、グラデーションを捨てる（1 フレームに 1 回） */
     private fun checkBarCache(top: Float, bottom: Float, mirror: Boolean) {
-        if (top != bkTop || bottom != bkBottom || mirror != bkMirror || colorsVersion != bkVer || uniform != bkUni) {
-            for (k in 0 until n) barShaders[k] = null
+        if (top != bkTop || bottom != bkBottom || mirror != bkMirror || colorsVersion != bkVer) {
+            barShaders.fill(null)
             bkTop = top
             bkBottom = bottom
             bkMirror = mirror
             bkVer = colorsVersion
-            bkUni = uniform
         }
     }
 
-    private fun barShader(i: Int, top: Float, bottom: Float, mirror: Boolean): LinearGradient {
-        val idx = if (uniform) 0 else i
+    /** 色の表の idx 番目の色のグラデーション */
+    private fun barShader(idx: Int, top: Float, bottom: Float, mirror: Boolean): LinearGradient {
         barShaders[idx]?.let { return it }
         val g = if (mirror) {
             LinearGradient(0f, top, 0f, bottom, intArrayOf(colTop[idx], colBottom[idx], colTop[idx]), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
@@ -363,11 +415,11 @@ class SpectrumPainter(private val n: Int) {
         checkBarCache(r.top, if (mirror) r.bottom else base, mirror)
         if (mirror) {
             plain.shader = null
-            plain.color = withAlpha(colTop[0], 90)
+            plain.color = withAlpha(colTop[colorOf(0)], 90)
             c.drawRect(r.left, cy - 0.35f, r.right, cy + 0.35f, plain)
         }
         for (i in 0 until n) {
-            val sh = barShader(i, r.top, if (mirror) r.bottom else base, mirror)
+            val sh = barShader(colorOf(i), r.top, if (mirror) r.bottom else base, mirror)
             barPaint.shader = sh
             val bx = r.left + i * (barW + gap)
             if (mirror) {
@@ -413,7 +465,7 @@ class SpectrumPainter(private val n: Int) {
         barPaint.shader = null
         if (reflH > 0f) {
             plain.shader = null
-            plain.color = withAlpha(colTop[0], 60)
+            plain.color = withAlpha(colTop[colorOf(0)], 60)
             c.drawRect(r.left, base + 0.4f, r.right, base + 0.9f, plain)
         }
     }
@@ -436,22 +488,21 @@ class SpectrumPainter(private val n: Int) {
     private var lineStrokeShader: LinearGradient? = null
     private val lineKeyRect = RectF()
     private var lnVer = -1
-    private var lnUni = false
     private val px = FloatArray(n)
     private val py = FloatArray(n)
 
     private fun drawLine(c: Canvas, r: RectF, vis: FloatArray, peak: FloatArray) {
-        if (r != lineKeyRect || colorsVersion != lnVer || uniform != lnUni || lineFill == null) {
+        if (r != lineKeyRect || bandsVersion != lnVer || lineFill == null) {
             lineKeyRect.set(r)
-            lnVer = colorsVersion
-            lnUni = uniform
+            lnVer = bandsVersion
             if (uniform) {
                 lineFill = LinearGradient(0f, r.top, 0f, r.bottom, withAlpha(colTop[0], 170), withAlpha(colBottom[0], 20), Shader.TileMode.CLAMP)
                 lineStrokeShader = null
             } else {
-                val cols = IntArray(n) { withAlpha(colTop[it], 110) }
+                val tops = IntArray(n) { colTop[bandColor[it]] }
+                val cols = IntArray(n) { withAlpha(tops[it], 110) }
                 lineFill = LinearGradient(r.left, 0f, r.right, 0f, cols, null, Shader.TileMode.CLAMP)
-                lineStrokeShader = LinearGradient(r.left, 0f, r.right, 0f, colTop, null, Shader.TileMode.CLAMP)
+                lineStrokeShader = LinearGradient(r.left, 0f, r.right, 0f, tops, null, Shader.TileMode.CLAMP)
             }
         }
         val h = r.height() - 2.5f
@@ -467,7 +518,7 @@ class SpectrumPainter(private val n: Int) {
         fill.shader = null
         // 光る線（太く淡い線の上に細い線）
         stroke.shader = lineStrokeShader
-        stroke.color = colTop[0]
+        stroke.color = colTop[colorOf(0)]
         stroke.alpha = 70
         stroke.strokeWidth = 4.2f
         c.drawPath(curve, stroke)
@@ -510,32 +561,40 @@ class SpectrumPainter(private val n: Int) {
 
     // ================================================================== ドット（LED マトリクス）
 
-    private val dotShaders = arrayOfNulls<BitmapShader>(n)
+    private val dotShaders = arrayOfNulls<BitmapShader>(maxColors)
     private var dkPitch = -1
+    private var dkRowPx = -1
     private var dkRows = -1
     private var dkRad = -1f
     private var dkScale = -1f
     private var dkVer = -1
-    private var dkUni = false
+    private var dkBands = -1
     private val dotPaint = Paint()
 
-    /** 区画・色が変わっていたら、LED の列の模様を捨てる（1 フレームに 1 回） */
-    private fun checkDotCache(pitchPx: Int, rows: Int, rad: Float, scale: Float) {
-        if (pitchPx != dkPitch || rows != dkRows || rad != dkRad || scale != dkScale || colorsVersion != dkVer || uniform != dkUni) {
-            for (k in 0 until n) dotShaders[k] = null
+    /** 区画・色の表が変わっていたら、LED の列の模様を捨てる（1 フレームに 1 回） */
+    private fun checkDotCache(pitchPx: Int, rowPx: Int, rows: Int, rad: Float, scale: Float) {
+        if (pitchPx != dkPitch || rowPx != dkRowPx || rows != dkRows || rad != dkRad || scale != dkScale || colorsVersion != dkVer) {
+            dotShaders.fill(null)
             dkPitch = pitchPx
+            dkRowPx = rowPx
             dkRows = rows
             dkRad = rad
             dkScale = scale
             dkVer = colorsVersion
-            dkUni = uniform
+        }
+        if (flow && bandsVersion != dkBands) {
+            // 「グラデーション」: いまの帯が使わない色の模様を捨てる（この模様は大きいので、色の輪の全部は持ち続けない）
+            dkBands = bandsVersion
+            for (k in 0 until ColorFlow.STEPS) {
+                if (Math.floorMod(bandColor[0] - k, ColorFlow.STEPS) > ColorFlow.SPREAD) dotShaders[k] = null
+            }
         }
     }
 
-    private fun dotShader(i: Int, pitchPx: Int, rows: Int, rad: Float, scale: Float): BitmapShader? {
-        val idx = if (uniform) 0 else i
+    /** 色の表の idx 番目の色の、LED 1 列の模様（1 列の幅 pitchPx・1 段の高さ rowPx 画素） */
+    private fun dotShader(idx: Int, pitchPx: Int, rowPx: Int, rows: Int, rad: Float, scale: Float): BitmapShader? {
         dotShaders[idx]?.let { return it }
-        val hPx = (pitchPx * rows).coerceIn(1, 4096)
+        val hPx = (rowPx * rows).coerceIn(1, 4096)
         val bmp = try {
             Bitmap.createBitmap(pitchPx, hPx, Bitmap.Config.ARGB_8888)
         } catch (_: Throwable) {
@@ -545,7 +604,7 @@ class SpectrumPainter(private val n: Int) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         for (k in 0 until rows) {
             p.color = mix(colBottom[idx], colTop[idx], if (rows > 1) k.toFloat() / (rows - 1) else 0f)
-            val cy = hPx - (k + 0.5f) * pitchPx
+            val cy = hPx - (k + 0.5f) * rowPx
             bc.drawCircle(pitchPx / 2f, cy, rad * scale, p)
         }
         val s = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
@@ -553,44 +612,52 @@ class SpectrumPainter(private val n: Int) {
         return s
     }
 
-    private fun drawDots(c: Canvas, r: RectF, vis: FloatArray, peak: FloatArray, scale: Float) {
+    /**
+     * 丸い LED。段数は gridW・gridH（音楽だけの画面のスペアナの区画）で決める（v2.26）。
+     * 描く区画の高さが違うときは段の間隔を合わせる。ただし、丸い点の並びに見えるように、縦の間隔は横の [DOT_STRETCH] 倍まで
+     */
+    private fun drawDots(
+        c: Canvas, r: RectF, vis: FloatArray, peak: FloatArray, scale: Float, gridW: Float, gridH: Float, gridScale: Float
+    ) {
         // 1 列の幅を画面の画素の整数にして、模様の繰り返しと列の位置をぴったり合わせる
         val pitchPx = floor(r.width() * scale / n).toInt()
-        if (pitchPx < 3) {
+        val gridPx = floor(gridW * gridScale / n).toInt()
+        val rows = if (gridPx < 3) 0 else floor(gridH / (gridPx / gridScale)).toInt()
+        // 1 段の高さ（画素）: 音楽だけの画面の段（縦横同じ間隔）を、区画の高さの比で伸び縮みさせる
+        val rowPx = min(gridPx * ((r.height() * scale) / (gridH * gridScale)) + 0.01f, pitchPx * DOT_STRETCH + 0.5f).toInt()
+        if (pitchPx < 3 || rowPx < 3 || rows < 3) {
             drawBars(c, r, vis, peak, mirror = false)
             return
         }
         val pitch = pitchPx / scale
-        val rows = floor(r.height() / pitch).toInt()
-        if (rows < 3) {
-            drawBars(c, r, vis, peak, mirror = false)
-            return
-        }
-        val rad = pitch * 0.36f
+        val rowH = rowPx / scale
+        // 段を詰めたときは、上下の点がくっつかない大きさにする
+        val rad = min(pitch * 0.36f, rowH * 0.44f)
         val gx0 = r.left + (r.width() - pitch * n) / 2f
         val yb = r.bottom
-        val top = yb - rows * pitch
-        checkDotCache(pitchPx, rows, rad, scale)
+        val top = yb - rows * rowH
+        checkDotCache(pitchPx, rowPx, rows, rad, scale)
         if (uniform) {
-            val sh = dotShader(0, pitchPx, rows, rad, scale) ?: return
+            val sh = dotShader(0, pitchPx, rowPx, rows, rad, scale) ?: return
             matrix.setScale(1f / scale, 1f / scale)
             matrix.postTranslate(gx0, top)
             sh.setLocalMatrix(matrix)
             dotPaint.shader = sh
             for (i in 0 until n) {
                 val lit = (vis[i] * rows).toInt()
-                if (lit > 0) c.drawRect(gx0 + i * pitch, yb - lit * pitch, gx0 + (i + 1) * pitch, yb, dotPaint)
+                if (lit > 0) c.drawRect(gx0 + i * pitch, yb - lit * rowH, gx0 + (i + 1) * pitch, yb, dotPaint)
             }
         } else {
             for (i in 0 until n) {
-                val sh = dotShader(i, pitchPx, rows, rad, scale) ?: continue
+                val sh = dotShader(bandColor[i], pitchPx, rowPx, rows, rad, scale) ?: continue
                 matrix.setScale(1f / scale, 1f / scale)
-                matrix.postTranslate(gx0 + i * pitch, top)
+                // 模様は横に繰り返すので、どの列でも同じ位置でよい（同じ色の模様を別の列で使っても、置き直さなくてすむ）
+                matrix.postTranslate(gx0, top)
                 sh.setLocalMatrix(matrix)
                 val lit = (vis[i] * rows).toInt()
                 if (lit > 0) {
                     dotPaint.shader = sh
-                    c.drawRect(gx0 + i * pitch, yb - lit * pitch, gx0 + (i + 1) * pitch, yb, dotPaint)
+                    c.drawRect(gx0 + i * pitch, yb - lit * rowH, gx0 + (i + 1) * pitch, yb, dotPaint)
                 }
             }
         }
@@ -599,7 +666,7 @@ class SpectrumPainter(private val n: Int) {
             if (peak[i] <= 0.04f) continue
             val row = min((peak[i] * rows).toInt(), rows - 1)
             val cx = gx0 + (i + 0.5f) * pitch
-            val cyy = yb - (row + 0.5f) * pitch
+            val cyy = yb - (row + 0.5f) * rowH
             fill.color = peakColor
             c.drawCircle(cx, cyy, rad * 0.92f, fill)
         }
@@ -642,8 +709,7 @@ class SpectrumPainter(private val n: Int) {
     private var fkH = -1
     private var fkDark = false
     private var fkCount = -1
-    private var fkVer = -1
-    private var fkLight = -1
+    private var fkLamp = 0
     private var fkPeak = false
     private var fkSingle = false
     private var glassShader: LinearGradient? = null
@@ -711,16 +777,24 @@ class SpectrumPainter(private val n: Int) {
         meterH = mh
     }
 
-    /** 照明の色と文字盤から、メーターの色を決める */
-    private fun updateLook(dark: Boolean) {
-        val lamp = when (SpectrumStyle.meterLight) {
-            SpectrumStyle.LIGHT_WARM -> LAMP_WARM
-            SpectrumStyle.LIGHT_WHITE -> LAMP_WHITE
-            SpectrumStyle.LIGHT_BLUE -> LAMP_BLUE
-            SpectrumStyle.LIGHT_GREEN -> LAMP_GREEN
-            SpectrumStyle.LIGHT_THEME -> colTop[n / 2]
-            else -> if (dark) LAMP_BLUE else LAMP_WARM
+    /**
+     * 照明の色。「スペアナの色に合わせる」で色が「グラデーション」のときは、時間とともに変わる
+     * @param coarseSteps 変わる間隔を長くする（目盛り板を画像に描く端末。作り直しに時間がかかるため）
+     */
+    private fun lampColor(dark: Boolean, coarseSteps: Boolean): Int = when (SpectrumStyle.meterLight) {
+        SpectrumStyle.LIGHT_WARM -> LAMP_WARM
+        SpectrumStyle.LIGHT_WHITE -> LAMP_WHITE
+        SpectrumStyle.LIGHT_BLUE -> LAMP_BLUE
+        SpectrumStyle.LIGHT_GREEN -> LAMP_GREEN
+        SpectrumStyle.LIGHT_THEME -> {
+            val mid = colorOf(n / 2)
+            colTop[if (flow && coarseSteps) mid - mid % LAMP_COARSE else mid]
         }
+        else -> if (dark) LAMP_BLUE else LAMP_WARM
+    }
+
+    /** 照明の色と文字盤から、メーターの色を決める */
+    private fun updateLook(dark: Boolean, lamp: Int) {
         val l = look
         l.dark = dark
         l.lamp = lamp
@@ -769,13 +843,14 @@ class SpectrumPainter(private val n: Int) {
         // 目盛り板（1 回だけ描いておく。区画・色・設定が変わったときだけ作り直す）
         val fw = ceil(mw * scale).toInt().coerceIn(8, 2048)
         val fh = ceil(mh * scale).toInt().coerceIn(8, 2048)
-        val light = SpectrumStyle.meterLight
+        val hw = Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated
+        val lamp = lampColor(dark, coarseSteps = !hw)
         val peakOn = SpectrumStyle.meterPeak
         val single = SpectrumStyle.meterSingle || oneMeter
-        if (fw != fkW || fh != fkH || dark != fkDark || count != fkCount || colorsVersion != fkVer || light != fkLight ||
+        if (fw != fkW || fh != fkH || dark != fkDark || count != fkCount || lamp != fkLamp ||
             peakOn != fkPeak || single != fkSingle
         ) {
-            updateLook(dark)
+            updateLook(dark, lamp)
             // 前の目盛り板は捨てるだけ（描いたばかりの画面がまだ使っていることがあるので recycle しない）
             faceBmp = null
             faceNodesOk = false
@@ -783,15 +858,13 @@ class SpectrumPainter(private val n: Int) {
             fkH = fh
             fkDark = dark
             fkCount = count
-            fkVer = colorsVersion
-            fkLight = light
+            fkLamp = lamp
             fkPeak = peakOn
             fkSingle = single
         }
         // v2.21: ハードウェアで描く画面（車の画面・スマホの画面）では、画像ではなく描画の記録（RenderNode）に描く。
         // 画像に描く（端末の CPU で塗る）と、大きい画面では画面を切り替えた直後のフレームが数十 ms 遅れていた。
         // 記録は作るのが速く、拡大しても文字・線がにじまない
-        val hw = Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated
         if (hw) {
             if (!faceNodesOk) {
                 recordFaces(mw, mh, fh / mh, count, peakOn)
@@ -1211,6 +1284,12 @@ class SpectrumPainter(private val n: Int) {
     companion object {
         /** LED のブロック: 段の間隔 ÷ 列の間隔（スマホの縦画面: 5.5 ÷ 9.2）と、本数の下限・上限 */
         private const val LED_ROW_PER_COL = 0.6f
+        /** LED の 1 段のうち、点灯する部分（残りは段の隙間） */
+        private const val LED_LIT = 0.72f
+        /** 丸い LED: 縦の間隔は横の間隔の何倍まで広げてよいか（v2.26。1.5 倍では横縞に見えた） */
+        private const val DOT_STRETCH = 1.25f
+        /** 照明の色が時間とともに変わるとき、目盛り板を画像に描く端末で色を変える間隔（色の輪の段。3 秒ごと） */
+        private const val LAMP_COARSE = 6
         private const val LED_MIN_COLS = 24
         private const val LED_MAX_COLS = 64
         /** なめらかなバー・ミラー・ライン・ドット・メーターの本数（帯が多いときはまとめる） */

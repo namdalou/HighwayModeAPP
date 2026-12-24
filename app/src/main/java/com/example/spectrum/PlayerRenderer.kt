@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
+import com.example.highwaymode.core.color.ColorFlow
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.max
@@ -53,6 +54,9 @@ class PlayerRenderer {
         private const val OVERLAY_FROM_WIDE = 0.25f
         private const val RISE_TAU = 0.012f
         private const val FALL_PER_SEC = 4.0f
+
+        /** 案内の帯（スペアナの区画の上を使うとき）とスペアナの間 */
+        private const val GUIDE_GAP = 5f
 
         /** 長い曲名などの流し表示: 先頭で止める時間 / 末尾で止める時間 / 流す速さ(仮想座標/秒) */
         private const val MARQUEE_HOLD_START_MS = 3000L
@@ -146,12 +150,13 @@ class PlayerRenderer {
             return Color.HSVToColor(floatArrayOf(hue, ACCENT_SATURATION, ACCENT_VALUE))
         }
 
-        /** アクセント色のボタン上に置くアイコン色(同じ色相の濃い色) */
-        fun darkOf(c: Int): Int {
-            val hsv = FloatArray(3)
+        /** アクセント色のボタン上に置くアイコン色(同じ色相の濃い色)。hsv は計算用の置き場（色がゆっくり変わる間は毎フレーム呼ぶため） */
+        fun darkOf(c: Int, hsv: FloatArray = FloatArray(3)): Int {
             Color.colorToHSV(c, hsv)
             // 色味のほとんど無い色（白黒のジャケットの銀色）は、濃い灰色にする（色合いが決まらず、関係のない色になるため）
-            return Color.HSVToColor(floatArrayOf(hsv[0], if (hsv[1] < 0.12f) hsv[1] else 0.55f, 0.25f))
+            if (hsv[1] >= 0.12f) hsv[1] = 0.55f
+            hsv[2] = 0.25f
+            return Color.HSVToColor(hsv)
         }
     }
 
@@ -436,6 +441,40 @@ class PlayerRenderer {
 
     private var lay = landscape
 
+    // ---- スペアナの本数・段数のもとになる「音楽だけの画面」（v2.26）
+    private var soloW = 0
+    private var soloH = 0
+    /** 音楽だけの画面の配置と、1 単位あたりの画素数（大きさが変わったときだけ作り直す） */
+    private var soloLay: Layout? = null
+    private var soloScale = 1f
+    /** いまは 2 画面（音楽だけの画面とは配置が違う） */
+    private var inSplit = false
+
+    /**
+     * 同じ画面で「音楽だけ」にしたときの、音楽の区画の大きさ（画素）を知らせる（v2.26。毎フレーム呼んでよい）。
+     *
+     * 利用者の報告「Android Auto の 2 画面で、スペアナのブロックの数や上下の動き方が、音楽だけの画面（正しい表示）と違う」。
+     * ブロックの大きさは配置の座標（仮想座標）で決めていたが、2 画面と音楽だけの画面では 1 単位の画素数が違うので
+     * （利用者の車で 0.89 と 1.53）、2 画面だけブロックが小さく・多くなっていた（38 本 × 20 段 → 41 本 × 32 段）。
+     * v2.26 からは、2 画面でも**そのときの音楽だけの画面と同じ本数・段数**で描く（[drawSpectrum]）。
+     * 知らせが無ければ（0）、いまの区画を音楽だけの画面とみなす
+     */
+    fun setSoloSize(w: Int, h: Int) {
+        if (w == soloW && h == soloH) return
+        soloW = w
+        soloH = h
+        val sl = if (w > 0 && h > 0) soloLayout(w, h) else null
+        soloLay = sl
+        if (sl != null) soloScale = min(w / sl.vw, h / sl.vh)
+    }
+
+    /** 音楽だけの画面の配置（区画 w×h 画素。縦長なら縦、ほかは横） */
+    private fun soloLayout(w: Int, h: Int): Layout =
+        if (h > w) portraitLayout(portraitVh(w, h)) else landscapeLayout(landscapeVw(w, h))
+
+    private fun portraitVh(w: Int, h: Int): Float = (240f * h / w).coerceIn(380f, 560f)
+    private fun landscapeVw(w: Int, h: Int): Float = (214f * (if (h > 0) w.toFloat() / h else 1f)).coerceIn(400f, 640f)
+
     /** ジャケット(アルバムアート)がタップされたときの処理 */
     var onArtTap: (() -> Unit)? = null
 
@@ -532,12 +571,13 @@ class PlayerRenderer {
     private var artAccentFor = 0
     private var artAccentValid = false
     private val accentPair = IntArray(2)
+    private val hsvTmp = FloatArray(3)
 
     /**
      * ジャケットが変わったら、縮小した画像と代表色を別スレッドで作り、できたら差し替える。
      * 代表色へはなめらかに近づける。
      */
-    private fun updateAccent(dtFrames: Float) {
+    private fun updateAccent(dtFrames: Float, nowMs: Long) {
         val bmp = NowPlaying.art
         if (bmp !== artRef) {
             artRef = bmp
@@ -573,6 +613,9 @@ class PlayerRenderer {
                 artAccent = accentPair[1]
             }
             artAccent
+        } else if (SpectrumStyle.theme == SpectrumStyle.THEME_GRADIENT) {
+            // 「グラデーション」: スペアナの真ん中の帯の上の色（いっしょにゆっくり変わる。v2.26）
+            ColorFlow.tops[ColorFlow.step(ColorFlow.tickAt(nowMs), n / 2, n)]
         } else {
             accentReady
         }
@@ -583,7 +626,7 @@ class PlayerRenderer {
         val c = Color.rgb(accR.roundToIntSafe(), accG.roundToIntSafe(), accB.roundToIntSafe())
         if (c != accent) {
             accent = c
-            accentDark = darkOf(c)
+            accentDark = darkOf(c, hsvTmp)
         }
     }
 
@@ -596,8 +639,14 @@ class PlayerRenderer {
      *  - カラーコード: 指定の色を中ほどにしたグラデーション
      *  - 虹色: 低音の赤から高音の紫まで、帯ごとに色を変える
      */
-    private fun updateBarColors() {
+    private fun updateBarColors(nowMs: Long) {
         val t = SpectrumStyle.theme
+        if (t == SpectrumStyle.THEME_GRADIENT) {
+            // 「グラデーション」: 時刻に合わせて色を進める（スマホ・車・設定画面の見本で同じ色になる。v2.26）
+            colorsForTheme = t
+            painter.setFlow(ColorFlow.tickAt(nowMs))
+            return
+        }
         val ver = SpectrumStyle.version
         val art = if (t == SpectrumStyle.THEME_ART) artBarReady else 0
         if (t == colorsForTheme && ver == colorsForVersion && art == colorsForArt) return
@@ -645,8 +694,8 @@ class PlayerRenderer {
         val dtFrames = if (lastFrameMs == 0L) 1f else ((nowMs - lastFrameMs) / (1000f / 60f)).coerceIn(0f, 6f)
         lastFrameMs = nowMs
         frameDt = dtFrames
-        updateAccent(dtFrames)
-        updateBarColors()
+        updateAccent(dtFrames, nowMs)
+        updateBarColors(nowMs)
 
         val aspect = if (h > 0) w.toFloat() / h else 1f
         // カーナビの案内（ナビ中）
@@ -660,15 +709,16 @@ class PlayerRenderer {
             val sc = splitCaches[k]
             if (sc != null && sc.vh == vh) sc else splitLayout(vh, guideShown, overlay).also { splitCaches[k] = it }
         } else if (h > w) {
-            val vh = (240f * h / w).coerceIn(380f, 560f)
+            val vh = portraitVh(w, h)
             val pc = portraitCache
             if (pc != null && pc.vh == vh) pc else portraitLayout(vh).also { portraitCache = it }
         } else {
             // 横画面: 幅を画面の比率に合わせる（横に長い画面でも左右に余白を出さない）
-            val vw = (214f * aspect).coerceIn(400f, 640f)
+            val vw = landscapeVw(w, h)
             val lc = landscapeCache
             if (lc != null && lc.vw == vw) lc else landscapeLayout(vw).also { landscapeCache = it }
         }
+        inSplit = large || soloW != w || soloH != h
         scale = min(w / lay.vw, h / lay.vh)
         ox = l + (w - lay.vw * scale) / 2f
         oy = t + (h - lay.vh * scale) / 2f
@@ -714,11 +764,14 @@ class PlayerRenderer {
             guideRect.set(it)
             return spec
         }
-        val bh = (spec.height() * 0.3f).coerceIn(28f, 40f)
+        val bh = guideBandH(spec.height())
         guideRect.set(spec.left, spec.top, spec.right, spec.top + bh)
-        guideSpec.set(spec.left, spec.top + bh + 5f, spec.right, spec.bottom)
+        guideSpec.set(spec.left, spec.top + bh + GUIDE_GAP, spec.right, spec.bottom)
         return guideSpec
     }
+
+    /** スペアナの区画の上を案内の帯にするときの、帯の高さ */
+    private fun guideBandH(specH: Float): Float = (specH * 0.3f).coerceIn(28f, 40f)
 
     private fun drawGuidance(c: Canvas, r: RectF) {
         // 地の色: 濃い緑（Google マップの案内の色）と、上側の細い光
@@ -1104,8 +1157,25 @@ class PlayerRenderer {
 
         // 描く区画（v2.6 から、どの画面の配置でもジャケットとは重ならない）
         specRect.set(r)
+        // ブロックの本数・段数を決める区画（v2.26）: 音楽だけの画面では描く区画そのもの。2 画面では、同じ画面を音楽だけにしたときの
+        // スペアナの区画（案内の帯が出ている間は、音楽だけの画面と同じく帯の分だけ低い）。同じ本数・段数・動き方になり、
+        // ブロックの大きさだけが描く区画に合わせて変わる
+        var gw = r.width()
+        var gh = r.height()
+        var gs = scale
+        val solo = soloLay
+        if (inSplit && solo != null) {
+            val s = if (NowPlaying.hasInfo) solo.spec else solo.specOnly
+            gw = s.width()
+            gh = s.height()
+            if (guideShown) gh -= guideBandH(gh) + GUIDE_GAP
+            gs = soloScale
+        }
         // メーターは、高さに伸ばして 1 で切る前の強さ（level）で振る（切ると強弱が消えて、針が端に張り付くため）
-        painter.draw(c, specRect, style, visArr, peak, scale, lay.segUnit, f60 / 60f, raw = level)
+        painter.draw(
+            c, specRect, style, visArr, peak, scale, lay.segUnit, f60 / 60f, raw = level,
+            gridW = gw, gridH = gh, gridScale = gs
+        )
 
         val msg = when (st) {
             SpectrumEngine.Status.NO_PERMISSION -> "マイク権限を許可してください"

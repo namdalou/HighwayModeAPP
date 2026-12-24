@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.example.highwaymode.core.color.ColorFlow
 import com.example.spectrum.ArtPalette
 import com.example.spectrum.NowPlaying
 import com.example.spectrum.SpectrumEngine
@@ -85,7 +86,12 @@ class SpectrumPreviewView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (shownVersion != SpectrumStyle.version || shownArt != artColor) {
+        val now = SystemClock.uptimeMillis()
+        if (SpectrumStyle.theme == SpectrumStyle.THEME_GRADIENT) {
+            // 「グラデーション」は、音楽の画面と同じ色・同じ速さで変わる（v2.26）
+            painter.setFlow(ColorFlow.tickAt(now))
+            shownVersion = -1
+        } else if (shownVersion != SpectrumStyle.version || shownArt != artColor) {
             SpectrumStyle.colorsFor(SpectrumStyle.theme, artColor, bottoms, tops)
             painter.setColors(bottoms, tops)
             shownVersion = SpectrumStyle.version
@@ -97,7 +103,6 @@ class SpectrumPreviewView(context: Context) : View(context) {
             SpectrumPainter.screenBackground(shownVisual, bgColors)
             bg.colors = intArrayOf(bgColors[0], bgColors[1])
         }
-        val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L) 1f / 30f else ((now - last) / 1000f).coerceIn(0f, 0.1f)
         last = now
         val pad = 8f
@@ -244,7 +249,9 @@ object SpectrumPickers {
         val rest = (columns - order.size % columns) % columns
         repeat(rest) { row?.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f)) }
         grid.addView(TextView(a).apply {
-            text = "どの色も、下を少し濃く・上を少し明るくしたグラデーションで表示します。「ジャケットの色」は曲ごとにジャケットの色に、「虹色」は低音の赤から高音の紫へ変わります。「好きな色」はカラーコード（#RRGGBB）で指定します。"
+            text = "どの色も、バーの下を少し濃く・上を少し明るく描きます。「ジャケットの色」は曲ごとにジャケットの色になります。" +
+                "「グラデーション」は、水色・ミント・淡い黄色などの明るい色が、低音から高音へ流れるようにゆっくり変わります（約 1 分で一回り）。" +
+                "「虹色」は低音の赤から高音の紫までを並べます（色は変わりません）。「好きな色」はカラーコード（#RRGGBB）で指定します。"
             textSize = 12f
             setTextColor(SettingsUi.C_SUB)
             setPadding(a.dp(4f), a.dp(10f), a.dp(4f), 0)
@@ -274,6 +281,7 @@ object SpectrumPickers {
                 SpectrumStyle.THEME_CUSTOM -> "好きな色\n（コード）"
                 SpectrumStyle.THEME_ART -> "ジャケット\nの色"
                 SpectrumStyle.THEME_RAINBOW -> "虹色"
+                SpectrumStyle.THEME_GRADIENT -> "グラデー\nション"
                 else -> SpectrumStyle.THEME_LABELS[t].replace("（標準）", "\n（標準）")
             }
             textSize = 11.5f
@@ -299,6 +307,14 @@ object SpectrumPickers {
                     GradientDrawable.Orientation.BL_TR,
                     intArrayOf(Color.rgb(236, 112, 86), Color.rgb(250, 200, 80), Color.rgb(90, 200, 160), Color.rgb(90, 140, 240))
                 )
+            }
+            SpectrumStyle.THEME_GRADIENT -> {
+                // 色の輪を 6 か所で拾って、斜めに並べた見本（水色 → 淡い紫 → 桃色 → 淡い黄色 → 若草色 → 青緑）
+                val cols = IntArray(6) {
+                    val k = it * ColorFlow.STEPS / 6
+                    SpectrumPainter.mix(ColorFlow.bottoms[k], ColorFlow.tops[k], 0.5f)
+                }
+                GradientDrawable(GradientDrawable.Orientation.TL_BR, cols)
             }
             SpectrumStyle.THEME_CUSTOM -> {
                 val pair = IntArray(2)
@@ -339,7 +355,7 @@ object SpectrumPickers {
             topMargin = a.dp(10f)
         })
         col.addView(TextView(a).apply {
-            text = "#RRGGBB の形で入れてください（例: #FF6600 オレンジ、#00C8FF 水色、#B060FF 紫）。入れた色を中ほどに、下を少し濃く・上を少し明るくしたグラデーションで表示します。"
+            text = "#RRGGBB の形で入れてください（例: #FF6600 オレンジ、#00C8FF 水色、#B060FF 紫）。入れた色を中ほどに、バーの下を少し濃く・上を少し明るく描きます。"
             textSize = 12f
             setTextColor(SettingsUi.C_SUB)
             setPadding(0, a.dp(8f), 0, 0)

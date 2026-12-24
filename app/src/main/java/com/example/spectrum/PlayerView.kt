@@ -60,6 +60,9 @@ class PlayerView(context: Context) : View(context) {
             }
         }
 
+    /** 同じ画面で「音楽だけ」にしたときの大きさ（[PlayerRenderer.setSoloSize]。v2.26） */
+    fun setSoloSize(w: Int, h: Int) = renderer.setSoloSize(w, h)
+
     /** 音声の解析を使っている（見えている間だけ） */
     private var acquired = false
     private val redraw = Runnable { invalidate() }

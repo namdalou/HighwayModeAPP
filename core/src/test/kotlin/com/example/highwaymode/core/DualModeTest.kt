@@ -252,6 +252,30 @@ class DualModeTest {
     }
 
     @Test
+    fun geometry_soloMusicIsTheMusicOnlyArea() {
+        // v2.26: どの構成のときも「音楽だけ」にしたときの音楽の区画が分かる（2 画面のスペアナを同じ本数・段数で描くため）
+        fun same(what: String, a: Box, b: Box) {
+            assertEquals(what, a.l, b.l, 0.01f)
+            assertEquals(what, a.t, b.t, 0.01f)
+            assertEquals(what, a.r, b.r, 0.01f)
+            assertEquals(what, a.b, b.b, 0.01f)
+        }
+        // 車: 利用者の車（下に Android Auto の列）・ふつうの横長・左にカードのある画面・縦長の画面
+        class Car(val w: Float, val h: Float, val l: Float, val bottom: Float, val density: Float)
+        for (s in listOf(Car(800f, 480f, 0f, 383f, 1f), Car(1280f, 720f, 0f, 720f, 1.5f), Car(1920f, 720f, 400f, 720f, 1f), Car(1080f, 1920f, 0f, 1920f, 1.5f))) {
+            val solo = DualGeometry.car(s.w, s.h, s.l, s.w, 0f, DualLayout.MUSIC, true, s.density, bottom = s.bottom).music!!
+            for (lay in DualLayout.values()) {
+                same("車 ${s.w}x${s.h} $lay", solo, DualGeometry.car(s.w, s.h, s.l, s.w, 0f, lay, true, s.density, bottom = s.bottom).soloMusic)
+            }
+        }
+        // スマホ: 横・縦（縦は上下の 2 画面）
+        for ((w, h) in listOf(2400f to 1080f, 1080f to 2200f)) {
+            val solo = DualGeometry.phone(w, h, DualLayout.MUSIC, 2.75f).music!!
+            for (lay in DualLayout.values()) same("スマホ ${w}x$h $lay", solo, DualGeometry.phone(w, h, lay, 2.75f).soloMusic)
+        }
+    }
+
+    @Test
     fun geometry_carModesAndVisibleArea() {
         // 高速道路外: バー無しで Spectrum 全画面（今までの Spectrum と同じ）
         val off = DualGeometry.car(1280f, 720f, 0f, 1280f, 0f, DualLayout.MUSIC, false, 1.25f)

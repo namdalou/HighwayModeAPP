@@ -847,6 +847,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             // 下端は「安定した範囲」だけで決める（表示範囲は一時的な表示で上下するので、バーが跳ねないように）
             bottom = if (sCopy.isEmpty) h else sCopy.bottom.toFloat()
         )
+        // 2 画面のスペアナを、音楽だけの画面と同じ本数・段数で描く（v2.26）
+        music.setSoloSize(f.soloMusic.w.toInt(), f.soloMusic.h.toInt())
         // 右上のボタン（Android Auto が描く）が出ている間だけ、その部分を空ける（ハイウェイ側の右上）。
         // ボタンは操作すると出て、約 10 秒操作が無いと隠れる。隠れても表示範囲を元に戻さない車があるので、
         // 最後の操作から STRIP_HIDE_MS たったら、知らせが無くても隠れたとみなす。
