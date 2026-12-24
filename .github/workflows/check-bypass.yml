@@ -46,7 +46,9 @@ jobs:
 
       - name: Download Japan extract (Geofabrik)
         run: |
-          curl -fL --retry 5 --retry-delay 30 -o japan.osm.pbf https://download.geofabrik.de/asia/japan-latest.osm.pbf
+          python3 scripts/download_osm.py --out japan.osm.pbf --deadline-minutes 45 \
+            https://download.geofabrik.de/asia/japan-latest.osm.pbf \
+            https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf
           ls -lh japan.osm.pbf
 
       - name: Filter highways (same as build-hwdb)

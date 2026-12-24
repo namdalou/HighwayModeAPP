@@ -7,6 +7,8 @@
 #      force … 変わっていなくても公開する（下の「公開しないとき」の止めも使わない）
 #      check … 作って比べるだけ（公開しない）。できたファイル・変更の記録は、この実行の Artifacts に置く
 #    main 以外のブランチで実行したときは、どの mode でも公開しない（確かめるだけ）。
+#  - 元データの取得（scripts/download_osm.py）: 途中で切れたら続きから取り直し、遅すぎる・つながらないときは予備の配布元に切り替える。
+#    手動実行の source=spare は、予備の配布元だけから取る（確かめる用）
 #  - 公開しないとき:
 #      ・公開中のデータと中身が同じ（道路・IC/JCT・料金所・オービス・SA/PA・設備の中身で比べる。並び順・作成日時は見ない）
 #      ・元データ（OpenStreetMap）の時点が公開中のものより古い（予備の配布元が遅れているときなど）
@@ -50,6 +52,13 @@ on:
           - force
           - check
         default: auto
+      source:
+        description: "元データの配布元。auto: いつもの配布元（だめなら予備） / spare: 予備の配布元だけ"
+        type: choice
+        options:
+          - auto
+          - spare
+        default: auto
   schedule:
     - cron: "17 18 * * 0"
 
@@ -63,7 +72,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # ふだんは 10〜20 分。元データの取得（遅いときでも最大 200 分）と、そのあとの約 10 分が収まるように
+    timeout-minutes: 240
     env:
       HAS_PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       MODE: ${{ inputs.mode || 'auto' }}
@@ -90,31 +100,35 @@ jobs:
       - name: Install osmium-tool
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
 
+      # 確かめるだけの実行のときは、取得の部品の試験もする（手元の小さなサーバーで、切れる・遅い・入れ替わる をまねる）
+      - name: Test the downloader
+        if: env.MODE == 'check'
+        run: python3 scripts/test_download_osm.py
+
       - name: Download Japan extract (Geofabrik, spare - OpenStreetMap France)
+        env:
+          SOURCE: ${{ inputs.source || 'auto' }}
         run: |
-          # 配布元に一時的につながらないことがある（2026-11-22・11-30 は Geofabrik に接続できず、再試行もされずに失敗した。
-          # curl の --retry は既定では接続の失敗を再試行しない）。接続の失敗も間をあけて再試行し、それでも取れなければ
-          # 予備の配布元（OpenStreetMap France の地域の切り出し。中身は同じ OpenStreetMap のデータ）から取る
-          ok=""
-          for url in \
-            https://download.geofabrik.de/asia/japan-latest.osm.pbf \
-            https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf; do
-            echo "取得: $url"
-            if curl -fL --retry 6 --retry-all-errors --retry-delay 60 --connect-timeout 30 -o japan.osm.pbf "$url"; then
-              size=$(stat -c %s japan.osm.pbf)
-              # 日本全体は約 2GB。小さすぎるもの（エラーのページなど）は使わない
-              if [ "$size" -gt 500000000 ]; then ok="$url"; break; fi
-              echo "::warning::$url のファイルが小さすぎます（$size バイト）"
-            else
-              echo "::warning::$url から取得できませんでした"
-            fi
-            rm -f japan.osm.pbf
-          done
-          if [ -z "$ok" ]; then
-            echo "::error::日本全体の OpenStreetMap のデータを取得できませんでした（配布元につながらない）。公開済みの地図データはそのまま使われます"
+          # いつもの配布元（Geofabrik）は、つながらない・とても遅いことがある（2026-11-22・11-30 は接続できずに失敗、
+          # 12-14 は 0.3〜0.5MB/秒で途中で切れ、はじめから取り直して時間切れ）。途中で切れたら続きから取り直し、
+          # 遅すぎる・つながらないときは、予備の配布元（OpenStreetMap France の地域の切り出し。中身は同じ
+          # OpenStreetMap のデータ）に切り替える（決まりは scripts/download_osm.py の先頭）
+          URLS=(
+            https://download.geofabrik.de/asia/japan-latest.osm.pbf
+            https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf
+          )
+          if [ "$SOURCE" = spare ]; then URLS=("${URLS[1]}"); fi
+          if [ "$MODE" = check ]; then
+            # 確かめるだけの実行: 配布元が「途中から」の求めに応えるか（206 なら、切れても続きから取れる）
+            for u in "${URLS[@]}"; do
+              curl -sSL --max-time 60 -o /dev/null -r 1000000-1000999 -w '途中から: %{http_code}・%{size_download} バイト・%{url_effective}\n' "$u" || true
+            done
+          fi
+          if ! python3 scripts/download_osm.py --out japan.osm.pbf --used osm-source.txt --deadline-minutes 200 "${URLS[@]}"; then
+            echo "::error::日本全体の OpenStreetMap のデータを取得できませんでした。公開済みの地図データはそのまま使われます"
             exit 1
           fi
-          echo "取得元: $ok"
+          echo "OSM_SOURCE=$(cat osm-source.txt)" >> "$GITHUB_ENV"
           ls -lh japan.osm.pbf
           # 元データの時点（公開中のものより古いデータは公開しない。地図データのメタ情報と目録にも入れる）
           OSM_TIME=$(osmium fileinfo -g header.option.osmosis_replication_timestamp japan.osm.pbf 2>/dev/null || true)
@@ -386,6 +400,7 @@ jobs:
             echo "- 判断: **${DECISION:-（比べる前に止まりました。記録を見てください）}**"
             if [ -n "${REASON:-}" ]; then echo "- $REASON"; fi
             echo "- mode: $MODE / 元データの時点: ${OSM_TIME:-不明} / 公開中の版: ${PREV_VERSION:-なし}"
+            echo "- 元データの取得元: ${OSM_SOURCE:-（取得できませんでした）}"
             if [ -n "${PUBLISHED_URL:-}" ]; then echo "- 公開したリリース: $PUBLISHED_URL"; fi
             if [ -s work/notice.txt ]; then
               echo ""
