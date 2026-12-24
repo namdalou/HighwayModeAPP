@@ -55,6 +55,9 @@ class PlayerRenderer {
         private const val RISE_TAU = 0.012f
         private const val FALL_PER_SEC = 4.0f
 
+        /** 案内の帯（スペアナの区画の上を使うとき）とスペアナの間 */
+        private const val GUIDE_GAP = 5f
+
         /** 長い曲名などの流し表示: 先頭で止める時間 / 末尾で止める時間 / 流す速さ(仮想座標/秒) */
         private const val MARQUEE_HOLD_START_MS = 3000L
         private const val MARQUEE_HOLD_END_MS = 1500L
@@ -453,7 +456,7 @@ class PlayerRenderer {
      * 利用者の報告「Android Auto の 2 画面で、スペアナのブロックの数や上下の動き方が、音楽だけの画面（正しい表示）と違う」。
      * ブロックの大きさは配置の座標（仮想座標）で決めていたが、2 画面と音楽だけの画面では 1 単位の画素数が違うので
      * （利用者の車で 0.89 と 1.53）、2 画面だけブロックが小さく・多くなっていた（38 本 × 20 段 → 41 本 × 32 段）。
-     * v2.26 からは、どの画面でも**音楽だけの画面の本数・段数**で描く（[drawSpectrum]）。
+     * v2.26 からは、2 画面でも**そのときの音楽だけの画面と同じ本数・段数**で描く（[drawSpectrum]）。
      * 知らせが無ければ（0）、いまの区画を音楽だけの画面とみなす
      */
     fun setSoloSize(w: Int, h: Int) {
@@ -761,11 +764,14 @@ class PlayerRenderer {
             guideRect.set(it)
             return spec
         }
-        val bh = (spec.height() * 0.3f).coerceIn(28f, 40f)
+        val bh = guideBandH(spec.height())
         guideRect.set(spec.left, spec.top, spec.right, spec.top + bh)
-        guideSpec.set(spec.left, spec.top + bh + 5f, spec.right, spec.bottom)
+        guideSpec.set(spec.left, spec.top + bh + GUIDE_GAP, spec.right, spec.bottom)
         return guideSpec
     }
+
+    /** スペアナの区画の上を案内の帯にするときの、帯の高さ */
+    private fun guideBandH(specH: Float): Float = (specH * 0.3f).coerceIn(28f, 40f)
 
     private fun drawGuidance(c: Canvas, r: RectF) {
         // 地の色: 濃い緑（Google マップの案内の色）と、上側の細い光
@@ -1151,15 +1157,24 @@ class PlayerRenderer {
 
         // 描く区画（v2.6 から、どの画面の配置でもジャケットとは重ならない）
         specRect.set(r)
-        // ブロックの本数・段数は、いつも音楽だけの画面のスペアナの区画（案内の帯が出ていないときの大きさ）で決める（v2.26）。
-        // 2 画面でも、案内の帯が出ているときも、同じ本数・段数・動き方になり、描く区画の大きさに合わせて伸び縮みする
+        // ブロックの本数・段数を決める区画（v2.26）: 音楽だけの画面では描く区画そのもの。2 画面では、同じ画面を音楽だけにしたときの
+        // スペアナの区画（案内の帯が出ている間は、音楽だけの画面と同じく帯の分だけ低い）。同じ本数・段数・動き方になり、
+        // ブロックの大きさだけが描く区画に合わせて変わる
+        var gw = r.width()
+        var gh = r.height()
+        var gs = scale
         val solo = soloLay
-        val g = if (inSplit && solo != null) solo else lay
-        val grid = if (NowPlaying.hasInfo) g.spec else g.specOnly
+        if (inSplit && solo != null) {
+            val s = if (NowPlaying.hasInfo) solo.spec else solo.specOnly
+            gw = s.width()
+            gh = s.height()
+            if (guideShown) gh -= guideBandH(gh) + GUIDE_GAP
+            gs = soloScale
+        }
         // メーターは、高さに伸ばして 1 で切る前の強さ（level）で振る（切ると強弱が消えて、針が端に張り付くため）
         painter.draw(
             c, specRect, style, visArr, peak, scale, lay.segUnit, f60 / 60f, raw = level,
-            gridW = grid.width(), gridH = grid.height(), gridScale = if (g === lay) scale else soloScale
+            gridW = gw, gridH = gh, gridScale = gs
         )
 
         val msg = when (st) {
