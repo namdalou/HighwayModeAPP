@@ -222,12 +222,16 @@ internal class MotionStats {
         private set
     var accStd = Double.NaN
         private set
+    /** 加速度の、続く値どうしの差の大きさ（ゆっくりした動きを除いた細かい揺れ）[m/s²] */
+    var shake = Double.NaN
+        private set
     val acc = DoubleArray(3)
     val gyro = DoubleArray(3)
     val valid: Boolean get() = !gyroStd.isNaN()
 
     fun measure(a: VibrationBuffer, g: VibrationBuffer, endNanos: Long) {
         gyroStd = Double.NaN
+        shake = Double.NaN
         val na = a.window(endNanos, 1.0)
         val sa = a.skipped
         val ng = g.window(endNanos, 1.0)
@@ -261,6 +265,12 @@ internal class MotionStats {
         }
         for (c in 0..2) acc[c] /= na.toDouble()
         m /= na
+        var d = 0.0
+        for (c in 0..2) for (k in 1 until na) {
+            val e = (a.x[c][a.index(sa + k)] - a.x[c][a.index(sa + k - 1)]).toDouble()
+            d += e * e
+        }
+        shake = sqrt(d / (na - 1))
         gyroStd = sqrt(max(0.0, v))
         accStd = sqrt(max(0.0, q / na - m * m))
     }

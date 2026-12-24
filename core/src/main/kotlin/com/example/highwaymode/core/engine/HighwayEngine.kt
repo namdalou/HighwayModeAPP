@@ -26,7 +26,7 @@ import com.example.highwaymode.core.route.RouteAhead
 import com.example.highwaymode.core.route.RouteAheadBuilder
 import com.example.highwaymode.core.route.RouteEnd
 import com.example.highwaymode.core.route.UpcomingFacility
-import com.example.highwaymode.core.speed.ForwardAxisEstimator
+import com.example.highwaymode.core.speed.InertialSpeed
 import com.example.highwaymode.core.speed.SpeedFilter
 import com.example.highwaymode.core.traffic.EdgeTraffic
 import com.example.highwaymode.core.traffic.ExtTraffic
@@ -72,7 +72,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     val heading = HeadingFilter()
     val compass = CompassMountCalibrator()
     val speedFilter = SpeedFilter()
-    val forwardAxis = ForwardAxisEstimator()
+    /** GPS も車速信号も無い間の車速の推定（v2.27） */
+    val inertial = InertialSpeed()
     val driver = DriverProfile()
     val eta = EtaPredictor(driver)
     private val etaSmoother = EtaSmoother()
@@ -104,7 +105,6 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
 
     // ---- ジャイロ
     private var lastGyroT = Long.MIN_VALUE
-    private var lastRateCorr = 0.0
     private var yawAbsEmaDeg = 0.0
     private var gyroIntervalSum = 0.0
     private var gyroIntervalDt = 0.0
@@ -186,6 +186,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     /** 車両ジャイロ使用中のスマホのジャイロのバイアス（切替時の推定値で固定） */
     private var phoneBias = Double.NaN
     private var lastVehicleUpdateT = Long.MIN_VALUE
+    private var lastInertialVehicleT = Long.MIN_VALUE
     private var lastScaleLearnT = Long.MIN_VALUE
     private var lastGpsBearing = Double.NaN
     private var lastGpsBearingT = Long.MIN_VALUE
@@ -289,6 +290,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             }
         }
     var snapshot: HighwaySnapshot = HighwaySnapshot.initial(0)
+        private set
+
+    /** GPS も車速信号も無く、[inertial] の車速を使っている */
+    var estimating = false
         private set
 
     // ------------------------------------------------------------------ 入力
@@ -414,7 +419,15 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         if (lastVehicleUpdateT != Long.MIN_VALUE && t - lastVehicleUpdateT < 90_000_000L) return
         lastVehicleUpdateT = t
         speedFilter.updateSpeed(vehicle.correctedSpeed, vehicle.speedSigma())
+        // GPS も車速信号も無いときのための学習（0.4 秒に 1 回で足りる）
+        if (vehiclePrimary(t) && (lastInertialVehicleT == Long.MIN_VALUE || t - lastInertialVehicleT >= 400_000_000L)) {
+            lastInertialVehicleT = t
+            inertial.onSpeed(vehicle.correctedSpeed, vehicle.speedSigma(), t, fromVehicle = true)
+        }
     }
+
+    /** 車速信号が届いていて、倍率を学習済み（GPS より車速信号を主にする） */
+    private fun vehiclePrimary(t: Long): Boolean = vehicle.speedFresh(t) && vehicle.scaleLearnedSec >= 30.0
 
     /** 車両のジャイロ [rad/s]（座標系は車種ごとに異なるので GPS の旋回と照合して軸を決める） */
     fun onVehicleGyro(t: Long, x: Double, y: Double, z: Double) {
@@ -444,6 +457,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
      */
     fun onSensorsPaused() {
         still.reset()
+        inertial.onPause()
         stationary = false
         stillSince = Long.MIN_VALUE
         stillRateSum = 0.0
@@ -492,7 +506,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         if (dot < COS_12) {
             if (upDeviateSince == Long.MIN_VALUE) upDeviateSince = t
             else if (t - upDeviateSince > 1_500_000_000L) {
-                // スマホの取付が変わった → コンパス較正・前方軸を学習し直し、方位の信頼度を下げる
+                // スマホの取付が変わった → コンパス較正を学習し直し、方位の信頼度を下げる（車速の推定は [inertial] が自分で見分ける）
                 setMount()
                 heading.inflate(15.0 * Geo.DEG)
             }
@@ -508,16 +522,19 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         val az = abs(up[2])
         mountAxis = if (az < 0.75) CompassMountCalibrator.AXIS_BACK else CompassMountCalibrator.AXIS_TOP
         compass.reset(mountAxis)
-        val ref = if (mountAxis == CompassMountCalibrator.AXIS_BACK) doubleArrayOf(0.0, 0.0, -1.0) else doubleArrayOf(0.0, 1.0, 0.0)
-        forwardAxis.setBasis(up.copyOf(), ref)
     }
 
-    /** ジャイロ（TYPE_GYROSCOPE）[rad/s] */
-    fun onGyro(t: Long, x: Double, y: Double, z: Double) {
+    /**
+     * ジャイロ [rad/s]。x・y・z は端末がずれを補正した値（TYPE_GYROSCOPE）。
+     * raw は、途中で補正の変わらない値（TYPE_GYROSCOPE_UNCALIBRATED から、始めたときの補正だけを引いたもの）。
+     * 端末は停車中などに補正を変えることがあり、そのたびに車速の推定が乱れるので、そちらに使う（無ければ同じ値。v2.27）
+     */
+    fun onGyro(t: Long, x: Double, y: Double, z: Double, rawX: Double = x, rawY: Double = y, rawZ: Double = z) {
+        inertial.onGyro(t, rawX, rawY, rawZ)
         if (!upValid) return
         // 鉛直軸まわりの角速度（左回り正）→ 方位変化率（時計回り正）
         val raw = -(x * up[0] + y * up[1] + z * up[2])
-        still.onGyro(t, sqrt(x * x + y * y + z * z))
+        still.onGyro(t, x, y, z)
         val dt = if (lastGyroT == Long.MIN_VALUE) 0.0 else (t - lastGyroT) * 1e-9
         lastGyroT = t
         // 車両のジャイロが使える間はそちらで方位を進める（スマホは置き方で揺れるため）
@@ -534,7 +551,6 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         if (dt > 0 && dt < 0.2) {
             val b = if (vehicleYawInUse && !phoneBias.isNaN()) phoneBias else heading.bias
             val corr = if (stationary) 0.0 else raw - b
-            lastRateCorr = corr
             gyroIntervalSum += corr * dt
             gyroIntervalDt += dt
             val a = min(1.0, dt / 2.0)
@@ -544,14 +560,14 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
 
     /** 加速度センサー（TYPE_ACCELEROMETER）[m/s²] */
     fun onAccel(t: Long, x: Double, y: Double, z: Double) {
+        inertial.onAccel(t, x, y, z)
         if (!upValid) return
         val lx = x - gravityRaw[0]
         val ly = y - gravityRaw[1]
         val lz = z - gravityRaw[2]
         still.onAccel(t, sqrt(lx * lx + ly * ly + lz * lz))
-        forwardAxis.addLinearAccel(lx, ly, lz)
-        val aLong = forwardAxis.forwardAccel(lx, ly, lz, -speedFilter.v * lastRateCorr)
-        if (stationary) speedFilter.predict(0.0, t) else speedFilter.predict(aLong, t)
+        // 前後の加速度が分かれば、GPS の測位の合間も速度の変化を追う（分からなければ一定の速さとみなす）
+        speedFilter.predict(if (stationary) 0.0 else inertial.acceleration, t)
         lastAccelT = t
     }
 
@@ -591,6 +607,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         val prev = lastFix
         lastFix = fix
         val good = fix.accuracyM <= 50.0
+        // トンネルなどで途切れていた GPS が戻った: 推定とずれていたら、すぐ GPS の速度に合わせる
+        if (good && gpsReception.lost) speedFilter.loosen(REGAIN_SIGMA)
         gpsReception.onFix(fix, good)
 
         // ---- 速度
@@ -609,8 +627,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         if (vGps != null && good) {
             // 車速信号が届いていて倍率を学習済みなら、車速信号を主にする（GPS の速度は弱く効かせる。
             // 遅れて届く GPS の速度と引っ張り合って、表示の速度が揺れないように。v2.24）
-            val vehiclePrimary = vehicle.speedFresh(fix.receivedNanos) && vehicle.scaleLearnedSec >= 30.0
+            val vehiclePrimary = vehiclePrimary(fix.receivedNanos)
             speedFilter.updateSpeed(vGps, if (vehiclePrimary) vSigma * 3.0 + 0.5 else vSigma, measuredAt = vAt)
+            // GPS なしの推定の学習には、ドップラー速度だけを使う。トンネルの入口などで誤差の大きくなった測位は、弱く
+            if (!vehiclePrimary && fix.speedMs != null) inertial.onSpeed(vGps, max(vSigma, (fix.accuracyM - 15.0) / 20.0), vAt)
         }
         // 車速信号の倍率を GPS 速度で学習（直進中・速度がほぼ一定のとき。GPS の速度は少し前のものなので、加減速中は比べない）
         val steady = !lastFixSpeed.isNaN() && lastFixSpeedT != Long.MIN_VALUE && vGps != null &&
@@ -652,17 +672,6 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             }
         }
 
-        // ---- 前方軸推定（GPS 区間の加速度とセンサー加速度の対応付け）
-        val lastV = lastFixSpeed
-        val dtv = if (lastFixSpeedT == Long.MIN_VALUE) -1.0 else (t - lastFixSpeedT) * 1e-9
-        if (vGps != null && good && !lastV.isNaN() && dtv in 0.5..2.5 && gyroIntervalDt > 0.3) {
-            val aLong = (vGps - lastV) / dtv
-            val meanRate = gyroIntervalSum / gyroIntervalDt
-            val aLat = -0.5 * (vGps + lastV) * meanRate
-            forwardAxis.onGpsInterval(t, aLong, aLat, dtv)
-        } else {
-            forwardAxis.discardInterval()
-        }
         gyroIntervalSum = 0.0
         gyroIntervalDt = 0.0
         if (vGps != null && good) {
@@ -697,8 +706,12 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             odometerM += speedFilter.v * ((t - odoT) * 1e-9).coerceIn(0.0, 2.0)
         }
         odoT = t
+        val gpsLost = gpsReception.update(t, stalled)
+        // GPS も車速信号も無い: スマホの加速度センサー・ジャイロからの推定に合わせる
+        estimating = gpsLost && !vehicle.speedFresh(t) && inertial.ready && inertial.coasting && t - inertial.time < 1_000_000_000L
         updateStationary(t)
-        deadReckonIfNeeded(t, gpsReception.update(t, stalled))
+        if (estimating && !stationary) speedFilter.follow(inertial.speed, inertial.sigma, t)
+        deadReckonIfNeeded(t, gpsLost)
         trackTraffic(t)
         if (lastOutputT == Long.MIN_VALUE || t - lastOutputT >= (config.outputIntervalSec * 0.95e9).toLong()) {
             updateOutputs(t, wallMs)
@@ -781,8 +794,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             quiet = still.isQuiet(false) && !lastFixSpeed.isNaN() && lastFixSpeed < 0.4
             need = 1_500_000_000L
         } else {
-            quiet = still.isQuiet(true)
-            need = 4_000_000_000L
+            // 揺れが止まって 2 秒あまりで分かる（[InertialSpeed.stopped]）。使えないときは厳しい基準で 4 秒
+            val stopped = estimating && inertial.stopped
+            quiet = stopped || still.isQuiet(true)
+            need = if (stopped) 0L else 4_000_000_000L
         }
         if (quiet) {
             if (stillSince == Long.MIN_VALUE) stillSince = t
@@ -820,8 +835,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         val dt = (t - from) * 1e-9
         val v = speedFilter.v
         val ds = v * dt
-        // 前後方向の不確かさ: 加速度で速度を追えていない場合は「0.5m/s² で加減速しうる」とみなす
-        val growth = if (vehicle.speedFresh(t)) 0.0 else if (forwardAxis.valid) 0.08 else 0.5
+        // 前後方向の不確かさ: 車速信号も [inertial] の推定も無い場合は「0.5m/s² で加減速しうる」とみなす
+        val growth = if (vehicle.speedFresh(t) || estimating) 0.0 else 0.5
         val sigmaV = min(sqrt(speedFilter.sigma * speedFilter.sigma + (growth * gpsAge).let { it * it }), v + 3.0)
         val dsSigma = sigmaV * dt + 0.01 * ds
         val obs = if (heading.initialized) HeadingObs(heading.headingDeg, max(heading.sigmaDeg, 0.5)) else null
@@ -955,7 +970,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             snapshot = HighwaySnapshot(
                 status, wallMs, null, null, false, null, null, speedKmh, null, false,
                 hdg, hdgSigma, srcLabel, drShown, fix?.accuracyM, gpsAge, r.confidence, emptyList(),
-                compass.calibrated, if (compass.calibrated) compass.offsetDeg else null, forwardAxis.valid,
+                compass.calibrated, if (compass.calibrated) compass.offsetDeg else null, inertial.ready,
                 heading.biasDegPerSec, null, null, fix?.lat, fix?.lon, dataMessage, 0.0, false,
                 traffic = trafficView(null, null, wallMs, 0.0), vehicle = vehicleView(t, null, 0.0), speedSource = speedSource,
                 gpsFromVehicle = lastGoodFromVehicle
@@ -1108,7 +1123,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             matchConfidence = r.confidence, facilities = views,
             compassCalibrated = compass.calibrated,
             compassOffsetDeg = if (compass.calibrated) compass.offsetDeg else null,
-            forwardAxisValid = forwardAxis.valid, gyroBiasDegPerSec = heading.biasDegPerSec,
+            inertialReady = inertial.ready, gyroBiasDegPerSec = heading.biasDegPerSec,
             driverRatio = driver.ratio(lim.kmh), trafficRatio = if (tr.valid) tr.ratio else null,
             lat = r.lat, lon = r.lon, dataMessage = dataMessage,
             routeLengthM = rt.length - progress, routeTruncated = rt.end == RouteEnd.DATA_BOUNDARY,
@@ -1151,7 +1166,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             headingSource = lo.headingSource, deadReckoning = false, gpsAccuracyM = fix.accuracyM,
             gpsAgeSec = gpsReception.ageSec(t), matchConfidence = 0.0, facilities = views,
             compassCalibrated = compass.calibrated, compassOffsetDeg = lo.compassOffsetDeg,
-            forwardAxisValid = forwardAxis.valid, gyroBiasDegPerSec = heading.biasDegPerSec,
+            inertialReady = inertial.ready, gyroBiasDegPerSec = heading.biasDegPerSec,
             driverRatio = lo.driverRatio, trafficRatio = null, lat = fix.lat, lon = fix.lon,
             dataMessage = dataMessage ?: "到着予定は「今から出発した場合」", routeLengthM = lo.routeLengthM,
             routeTruncated = lo.routeTruncated, cameras = emptyList(), traffic = lo.traffic,
@@ -1216,6 +1231,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             "・出どころ ${speedSrcShown ?: "-"}・GPS の遅れの補正 ${f1(speedFilter.lastLagCorrection * 3.6)}km/h" +
             (if (stationary) "・停車中" else "")
         out += "周期処理の間隔 ${f2(tickGapSec)} 秒"
+        out += inertial.report()
         return out
     }
 
@@ -1381,6 +1397,8 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         private const val DR_SHOW_AFTER_SEC = 1.0
         /** 速度の出どころの表示を切り替えるまでの時間 [ns]（v2.24） */
         private const val SPEED_SOURCE_HOLD_NS = 3_000_000_000L
+        /** GPS が戻ったときに、車速の不確かさを広げる幅 [m/s]（v2.27） */
+        private const val REGAIN_SIGMA = 3.0
         private val COS_12 = cos(12.0 * Geo.DEG)
         private const val PREFETCH_AHEAD = 40_000.0
         /** SA/PA 停車中に直前の表示を保持する最長時間（2 時間） */

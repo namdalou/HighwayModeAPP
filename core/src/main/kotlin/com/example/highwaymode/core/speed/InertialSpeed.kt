@@ -3,6 +3,7 @@ package com.example.highwaymode.core.speed
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -114,7 +115,7 @@ class InertialSpeed {
 
     /** 計算に使えるか（前向きの軸・傾きが分かっていて、試しの結果も悪くない） */
     val ready: Boolean
-        get() = phase == Phase.READY && readyT != Long.MIN_VALUE && stepT - readyT > READY_AFTER_NS && trialsOk
+        get() = phase == Phase.READY && readyT != Long.MIN_VALUE && (main.coasting || stepT - readyT > READY_AFTER_NS) && trialsOk
 
     /** GPS も車速信号も使わずに計算している */
     val coasting: Boolean get() = main.coasting
@@ -232,7 +233,7 @@ class InertialSpeed {
         for (k in 0..2) levelSum[k] /= 10.0
         val f = main.f
         val v = lastMeasured?.v ?: 0.0
-        val bias = doubleArrayOf(f.x[InertialFilter.B], f.x[InertialFilter.B + 1], f.x[InertialFilter.B + 2])
+        val bias = f.x.copyOfRange(InertialFilter.B, InertialFilter.B + 3)
         f.init(v, levelSum)
         // ジャイロのずれは、前に求めた値から（ゆっくりしか変わらない）
         for (k in 0..2) f.x[InertialFilter.B + k] = bias[k]
@@ -339,6 +340,12 @@ class InertialSpeed {
             if (axisSec > 120 && f.learnedSigma < AXIS_MAX_SIGMA / 2) startAxis()
             return
         }
+        settleAxis()
+    }
+
+    /** 前向きの軸を決めて、計算を始める */
+    private fun settleAxis() {
+        val f = main.f
         f.finishLearning()
         axisKnown = true
         f.geometry()
@@ -502,9 +509,14 @@ class InertialSpeed {
 
     private fun second() {
         stats.measure(vibAcc, vibGyro, stepT)
+        shake.add(stats.shake)
         val f = main.f
         val fresh = fresh
         if (fresh) learnQuiet()
+        // 覚えている途中で測った車速が途切れた: だいたい分かっていれば、その向きで計算を始める（不確かさは引き継ぐ）
+        if (phase == Phase.AXIS && !fresh && pairFrom != null && axisSec >= 8 &&
+            f.learnedSigma < AXIS_ROUGH_SIGMA && f.learnedLength in 0.5..1.6
+        ) settleAxis()
         if (phase == Phase.AXIS) {
             // 測った車速があるときは [learnAxis] で傾きも直る。無いときは加速度の平均がほぼ重力とみなす
             if (!fresh || pairFrom == null) correcting { f.levelUnknown(main.meanAcc) }
@@ -521,6 +533,7 @@ class InertialSpeed {
             main.slow += (f.x[InertialFilter.V] - main.slow) / 60
             mountPitchN++
             mountPitch += (f.pitchG - mountPitch) / min(300, mountPitchN)
+            if (fresh) shake.learn(f.x[InertialFilter.V3])
             if (f.x[InertialFilter.V3] > 6.0 && f.variance(InertialFilter.V3) < 0.09 && main.shape(deviation) &&
                 wheel.analyze(vibAcc, vibGyro, stepT, deviation)
             ) {
@@ -622,18 +635,21 @@ class InertialSpeed {
     /** 振動の車速を使うか（周長が決まっていて、試しで慣性だけより悪くない） */
     private val useWheel: Boolean
         get() {
-            if (!wheel.ready) return false
+            if (!wheel.ready || !wheelAllowed) return false
             val with = trials[1]
             val without = trials[0]
             return with.n[1] < 3 || without.n[1] < 3 || with.median(1) < without.median(1) + 0.3
         }
+
+    /** 試験用: タイヤの回転の振動を使わない */
+    internal var wheelAllowed = true
 
     private fun runTrial() {
         if (trialSec < 0) {
             restSec++
             if (restSec < TRIAL_REST_SEC || main.f.x[InertialFilter.V] < 8.0 || stepT - readyT < READY_AFTER_NS) return
             trialNo++
-            trialWheel = wheel.ready && trialNo % 3 != 0
+            trialWheel = wheel.ready && wheelAllowed && trialNo % 3 != 0
             trial.copyFrom(main)
             trial.startCoasting()
             trialSec = 0
@@ -681,6 +697,50 @@ class InertialSpeed {
 
     private val quietGyro = QuietLevel(STILL_GYRO)
     private val quietAcc = QuietLevel(STILL_ACC)
+
+    /**
+     * 路面から伝わる揺れの大きさと、車速の関係。およそ 40km/h までは速いほど大きく、それより上は変わらない（実際の走行の記録）。
+     * 細かくは分からないが、「大きく揺れているのに 10km/h」「ほとんど揺れないのに 40km/h」のような大きな間違いに気づける
+     * （発進と停車をくり返す渋滞で効く）。大きさは車・スマホ・置き方で違うので、測った車速がある間に基準を合わせる。
+     */
+    private class ShakeLevel {
+        private val recent = DoubleArray(4)
+        private var n = 0
+        private var base = 0.0
+        private var learned = 0
+        val ready: Boolean get() = learned >= 20 && n >= 4
+
+        /** 直近 1 秒の揺れの大きさ（1 秒ごと） */
+        fun add(level: Double) {
+            if (level.isNaN() || level <= 0) n = 0 else recent[n++ % 4] = ln(level)
+        }
+
+        /** 3 秒前を中心にした 2 秒の平均 */
+        private val value: Double get() = 0.5 * (recent[(n - 3 + 4) % 4] + recent[(n - 4 + 4) % 4])
+
+        fun learn(v: Double) {
+            if (n < 4 || v < 2.0) return
+            learned++
+            base += (value - shape(v) - base) / min(learned, 180)
+        }
+
+        fun logLikelihood(out: DoubleArray) {
+            val y = value - base
+            for (i in out.indices) {
+                val e = (y - shape(i * SpeedGrid.DV)) / SHAKE_SIGMA
+                out[i] = -0.5 * e * e
+            }
+        }
+
+        private fun shape(v: Double): Double {
+            val i = SHAKE_SPEEDS.indexOfFirst { it > v }
+            if (i < 0) return 0.0
+            val w = (v - SHAKE_SPEEDS[i - 1]) / (SHAKE_SPEEDS[i] - SHAKE_SPEEDS[i - 1])
+            return SHAKE_LEVELS[i - 1] * (1 - w) + SHAKE_LEVELS[i] * w
+        }
+    }
+
+    private val shake = ShakeLevel()
 
     /** 停車の判定: 0.5 秒ごとに直近 1 秒を見て、揺れが小さく、平均も変わらない状態が続いた回数を数える */
     private inner class Still {
@@ -866,6 +926,10 @@ class InertialSpeed {
                     wheel.logLikelihood(likelihood)
                     grid.weigh(likelihood, WheelVibration.POWER)
                 }
+                if (shake.ready && !still.confirmed) {
+                    shake.logLikelihood(likelihood)
+                    grid.weigh(likelihood, SHAKE_POWER)
+                }
                 follow()
             }
             if (coasting && still.confirmed && f.x[v] < 0.3) {
@@ -1011,11 +1075,13 @@ class InertialSpeed {
         const val SAME_MOUNT_DEG = 8.0
         const val REMOUNT_DEG = 13.0
 
-        // 前向きの軸の学習: 区間の長さ・加速度の誤差（坂・測った車速の誤差）・決めるまでの動きの量 [(m/s²)²·s] と角度の不確かさ [rad]
+        // 前向きの軸の学習: 区間の長さ・加速度の誤差（坂・測った車速の誤差）・決めるまでの動きの量 [(m/s²)²·s] と角度の不確かさ [rad]・
+        // 測った車速が途切れたときに、とりあえず使ってよい角度の不確かさ [rad]
         const val AXIS_INTERVAL_SEC = 1.7
-        const val AXIS_SIGMA = 0.35
+        const val AXIS_SIGMA = 0.18
         const val AXIS_MIN_MOTION = 3.0
         const val AXIS_MAX_SIGMA = 0.12
+        const val AXIS_ROUGH_SIGMA = 0.3
         const val WATCH_MIN_MOTION = 4.0
         const val WATCH_MIN_CORR = 0.4
         const val WATCH_MEMORY_SEC = 180.0
@@ -1038,6 +1104,12 @@ class InertialSpeed {
         const val STILL_ACC_MOVE = 0.12
         const val STILL_GYRO_MOVE = 0.004
         const val STILL_LONG = 16
+
+        // 揺れの大きさと車速の関係（いちばん大きいところとの差の対数）・ばらつき・1 秒ごとに掛けるときの重み
+        val SHAKE_SPEEDS = doubleArrayOf(0.0, 1.0, 3.0, 5.0, 7.0, 10.0)
+        val SHAKE_LEVELS = doubleArrayOf(-1.8, -1.5, -1.05, -0.65, -0.3, 0.0)
+        const val SHAKE_SIGMA = 0.55
+        const val SHAKE_POWER = 0.3
 
         const val TRIAL_REST_SEC = 30
         const val MAX_TRIAL_ERROR = 5.0

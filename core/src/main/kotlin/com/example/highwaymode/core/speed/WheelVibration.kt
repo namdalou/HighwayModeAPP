@@ -203,7 +203,7 @@ internal class WheelVibration {
                 num += w * raw[q * ORDERS * CHANNELS + k] * min(1.0, (vb / vq) * (vb / vq))
                 den += w
             }
-            strength[b * ORDERS * CHANNELS + k] = num / (den + 2.0)
+            strength[b * ORDERS * CHANNELS + k] = num / (den + 5.0)
         }
     }
 

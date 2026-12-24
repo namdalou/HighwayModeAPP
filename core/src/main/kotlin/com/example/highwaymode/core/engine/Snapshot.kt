@@ -149,7 +149,7 @@ class HighwaySnapshot(
     val facilities: List<FacilityView>,
     val compassCalibrated: Boolean,
     val compassOffsetDeg: Double?,
-    val forwardAxisValid: Boolean,
+    val inertialReady: Boolean,
     val gyroBiasDegPerSec: Double,
     /** 現在の制限速度帯で学習した速度比 */
     val driverRatio: Double?,

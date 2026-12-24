@@ -39,6 +39,12 @@ class SensorInput(
     private var timeOffsetValid = false
     private var lastDeclinationUpdate = 0L
 
+    /**
+     * 端末が求めたジャイロのずれのうち、最初に届いたもの。車速の推定（GPS も車速信号も無いとき）には、これを引いたまま
+     * 途中で変えない値を渡す（端末は停車中などに補正を変えることがあり、そのたびに推定が乱れるため。v2.27）
+     */
+    private var gyroBase: DoubleArray? = null
+
     var hasGyro = false
         private set
 
@@ -61,7 +67,9 @@ class SensorInput(
 
     fun start() {
         if (running) return
-        hasGyro = register(Sensor.TYPE_GYROSCOPE, SensorManager.SENSOR_DELAY_GAME)
+        // 補正の無い値と端末が求めたずれの両方が届くもの（同じ部品・同じ間隔。電池は変わらない）。無い端末は補正した値だけ
+        hasGyro = register(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, SensorManager.SENSOR_DELAY_GAME) ||
+            register(Sensor.TYPE_GYROSCOPE, SensorManager.SENSOR_DELAY_GAME)
         hasGravitySensor = register(Sensor.TYPE_GRAVITY, SensorManager.SENSOR_DELAY_GAME)
         register(Sensor.TYPE_ACCELEROMETER, SensorManager.SENSOR_DELAY_GAME)
         register(Sensor.TYPE_ROTATION_VECTOR, 100_000)
@@ -138,6 +146,17 @@ class SensorInput(
         val v = e.values
         when (e.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> engine.onGyro(t, v[0].toDouble(), v[1].toDouble(), v[2].toDouble())
+            Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> {
+                val x = v[0].toDouble()
+                val y = v[1].toDouble()
+                val z = v[2].toDouble()
+                if (v.size < 6) {
+                    engine.onGyro(t, x, y, z)
+                } else {
+                    val b = gyroBase ?: doubleArrayOf(v[3].toDouble(), v[4].toDouble(), v[5].toDouble()).also { gyroBase = it }
+                    engine.onGyro(t, x - v[3], y - v[4], z - v[5], x - b[0], y - b[1], z - b[2])
+                }
+            }
             Sensor.TYPE_GRAVITY -> engine.onGravity(t, v[0].toDouble(), v[1].toDouble(), v[2].toDouble())
             Sensor.TYPE_ACCELEROMETER -> {
                 if (!hasGravitySensor) {

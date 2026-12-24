@@ -178,7 +178,7 @@ class EngineSimulationTest {
         println("方位誤差 RMS（GPS 受信中）: %.2f° / 最大（トンネル 5km, GPS 無し）: %.2f°".format(headingRms, tunnelMaxHeadingErr))
         println("道路上位置の誤差 RMS（GPS 受信中）: %.1fm".format(posRms))
         println("位置誤差 最大（トンネル内 推測航法）: %.1fm / トンネル出口後の最初の測位: %.1fm".format(tunnelMaxPosErr, tunnelExitPosErr))
-        println("ジャイロバイアス推定: %.4f°/s（真値は約 %.4f°/s） / 前方軸推定: %s".format(engine.heading.biasDegPerSec, trueYawBiasDeg(), engine.forwardAxis.valid))
+        println("ジャイロバイアス推定: %.4f°/s（真値は約 %.4f°/s） / GPS なしの車速の推定: %s".format(engine.heading.biasDegPerSec, trueYawBiasDeg(), if (engine.inertial.ready) "使える" else "使えない"))
         println("学習した運転傾向（制限100帯）: %.3f, （80帯）: %.3f（真値 %.2f）".format(engine.driver.ratio(100.0), engine.driver.ratio(80.0), params.driverRatio))
 
         val bands = listOf("1-5km" to (1000.0 to 5000.0), "5-15km" to (5000.0 to 15000.0), "15-40km" to (15000.0 to 40000.0))

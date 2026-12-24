@@ -4,9 +4,9 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * 車速のカルマンフィルタ（状態: 速度 v, 前後加速度センサのバイアス ba）。
- * GPS ドップラー速度で更新し、GPS が途切れるトンネル内では
- * 加速度センサの前後成分（取付向き推定済みの場合）で速度変化を追従する。
+ * 表示・位置の計算に使う車速のカルマンフィルタ（状態: 速度 v, 前後の加速度の残りのずれ ba）。
+ * GPS ドップラー速度・車速信号で更新し、その間は前後の加速度（[InertialSpeed.acceleration]。分かるとき）で速度の変化を追う。
+ * GPS も車速信号も無い間（トンネルなど）は、[InertialSpeed] の車速をそのまま使う（[follow]。v2.27）。
  *
  * GPS の速度は受信機が測った時刻のもので、届くまでに遅れがある（0.1〜1.5 秒）。v2.23 までは届いた時点の
  * 速度と比べていたので、加速・減速中は遅れた分だけ引き戻されて、表示の速度が毎秒行ったり来たりした。
@@ -148,6 +148,24 @@ class SpeedFilter {
 
     /** 停車検出時のゼロ速度更新 */
     fun updateZero() = updateSpeed(0.0, 0.05)
+
+    /** GPS も車速信号も無い間: ほかで推定した車速と不確かさに合わせる（v2.27） */
+    fun follow(speed: Double, sigma: Double, tNanos: Long) {
+        v = max(0.0, speed)
+        p00 = sigma * sigma
+        p01 = 0.0
+        initialized = true
+        if (lastT == Long.MIN_VALUE || tNanos > lastT) lastT = tNanos
+        record(lastT)
+    }
+
+    /** 不確かさを少なくとも sigma まで広げる（途切れていた GPS が戻ったとき、すぐ GPS の速度に合うように。v2.27） */
+    fun loosen(sigma: Double) {
+        if (p00 < sigma * sigma) {
+            p00 = sigma * sigma
+            p01 = 0.0
+        }
+    }
 
     fun reset() {
         initialized = false
