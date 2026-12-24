@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PC で全国データを作る（osmium-tool と JDK 17 が必要）
+# PC で全国データを作る（osmium-tool・JDK 17・Python 3 が必要）
 #   macOS:  brew install osmium-tool
 #   Ubuntu: sudo apt install osmium-tool
 # 使い方: scripts/build-hwdb.sh [出力ファイル]
@@ -9,7 +9,10 @@ OUT=${1:-app/src/main/assets/hwdb/japan-highways.hwdb}
 WORK=build/hwdb-work
 mkdir -p "$WORK" "$(dirname "$OUT")"
 if [ ! -f "$WORK/japan.osm.pbf" ]; then
-  curl -fL --retry 5 -o "$WORK/japan.osm.pbf" https://download.geofabrik.de/asia/japan-latest.osm.pbf
+  # 途中で切れたら続きから取り直し、遅すぎる・つながらないときは予備の配布元に切り替える
+  python3 scripts/download_osm.py --out "$WORK/japan.osm.pbf" \
+    https://download.geofabrik.de/asia/japan-latest.osm.pbf \
+    https://download.openstreetmap.fr/extracts/asia/japan-latest.osm.pbf
 fi
 osmium tags-filter "$WORK/japan.osm.pbf" \
   w/highway=motorway,motorway_link,trunk,trunk_link \
