@@ -2,6 +2,8 @@ package com.example.spectrum
 
 import android.content.Context
 import android.graphics.Color
+import android.os.SystemClock
+import com.example.highwaymode.core.color.ColorFlow
 
 /**
  * スペアナの見た目の設定（表示の種類・バーの色・高さ）。設定画面で変えると、スマホと車の画面の両方にすぐ反映される
@@ -28,18 +30,20 @@ object SpectrumStyle {
     const val THEME_GOLD = 12
     const val THEME_RAINBOW = 13
     const val THEME_CUSTOM = 14
+    /** v2.26: 明るい色が時間とともにゆっくり変わる（[ColorFlow]） */
+    const val THEME_GRADIENT = 15
 
-    private const val THEME_COUNT = 15
+    private const val THEME_COUNT = 16
 
     /** 色の名前（番号順。v2.14 で「カラーコード」→「好きな色（カラーコード）」「虹色」→「虹色（低音→高音）」） */
     val THEME_LABELS = arrayOf(
         "青（標準）", "ジャケットの色", "緑", "オレンジ", "ピンク", "白", "水色", "黄緑", "黄色", "赤", "紫",
-        "青緑", "ゴールド", "虹色（低音→高音）", "好きな色（カラーコード）"
+        "青緑", "ゴールド", "虹色（低音→高音）", "好きな色（カラーコード）", "グラデーション（ゆっくり変わる）"
     )
 
     /** 選ぶ画面に並べる順 */
     val PICKER_ORDER = intArrayOf(
-        THEME_ART, THEME_BLUE, THEME_CYAN, THEME_TEAL, THEME_GREEN, THEME_LIME, THEME_YELLOW, THEME_GOLD,
+        THEME_ART, THEME_GRADIENT, THEME_BLUE, THEME_CYAN, THEME_TEAL, THEME_GREEN, THEME_LIME, THEME_YELLOW, THEME_GOLD,
         THEME_ORANGE, THEME_RED, THEME_PINK, THEME_PURPLE, THEME_WHITE, THEME_RAINBOW, THEME_CUSTOM
     )
 
@@ -247,7 +251,7 @@ object SpectrumStyle {
     /**
      * 決まった色のグラデーション（out[0] = いちばん下, out[1] = いちばん上）。
      * どの色も、標準の青（深い青 → 明るい水色寄りの青）と同じく、下を濃く・上を明るく、色合いを少しずらしてある。
-     * ジャケットの色・虹色・カラーコードはここでは決まらない（false を返す）。
+     * ジャケットの色・虹色・カラーコード・グラデーションはここでは決まらない（false を返す）。
      */
     fun fixedColors(t: Int, out: IntArray): Boolean {
         val pair = when (t) {
@@ -307,10 +311,20 @@ object SpectrumStyle {
 
     /**
      * 色の設定から、帯ごとの色（下・上）を作る（PlayerRenderer と設定画面の見本で共用）。
+     * 「グラデーション」は、呼んだ時刻の色（見本の絵用。動く画面では [SpectrumPainter.setFlow] で色を進める）。
      * @param artColor ジャケットから選んだ色（[ArtPalette]。0 = ジャケットなし → 標準の青）
      */
     fun colorsFor(t: Int, artColor: Int, bottoms: IntArray, tops: IntArray) {
         val n = bottoms.size
+        if (t == THEME_GRADIENT) {
+            val tick = ColorFlow.tickAt(SystemClock.uptimeMillis())
+            for (i in 0 until n) {
+                val k = ColorFlow.step(tick, i, n)
+                bottoms[i] = ColorFlow.bottoms[k]
+                tops[i] = ColorFlow.tops[k]
+            }
+            return
+        }
         val pair = IntArray(2)
         if (t == THEME_RAINBOW) {
             for (i in 0 until n) {

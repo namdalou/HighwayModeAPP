@@ -21,6 +21,8 @@ enum class DualLayout(val label: String) {
 
 /**
  * 1 フレーム分の配置。表示しない部分は null。
+ * @param soloMusic 同じ画面で「音楽だけ」にしたときの音楽の区画（どの構成でも入る。v2.26）。
+ *   2 画面のスペアナを、音楽だけのときと同じ本数・段数で描くのに使う（PlayerRenderer.setSoloSize）
  * @param stacked スマホ縦画面の 2 画面（上にハイウェイモード、下に音楽）
  */
 class DualFrame(
@@ -29,6 +31,7 @@ class DualFrame(
     val highway: Box?,
     val bar: Box?,
     val divider: Box?,
+    val soloMusic: Box,
     val stacked: Boolean = false
 )
 
@@ -103,6 +106,7 @@ object DualGeometry {
                 highway = Box(l, highwayTop.coerceIn(0f, my * 0.25f), r, my - div),
                 bar = bar,
                 divider = Box(l, my - div, r, my),
+                soloMusic = Box(l, 0f, r, areaB),
                 stacked = true
             )
         }
@@ -128,6 +132,7 @@ object DualGeometry {
             highway = Box(0f, 0f, width, my - div),
             bar = bar,
             divider = Box(0f, my - div, width, my),
+            soloMusic = Box(0f, 0f, width, areaB),
             stacked = true
         )
     }
@@ -139,9 +144,10 @@ object DualGeometry {
      */
     private fun arrange(layout: DualLayout, l: Float, r: Float, bottom: Float, barH: Float, hwTop: Float, density: Float): DualFrame {
         val areaB = bottom - barH
+        val solo = Box(l, 0f, r, areaB)
         return when (layout) {
-            DualLayout.MUSIC -> DualFrame(layout, Box(l, 0f, r, areaB), null, if (barH > 0f) Box(l, areaB, r, bottom) else null, null)
-            DualLayout.HIGHWAY -> DualFrame(layout, null, Box(l, hwTop, r, areaB), if (barH > 0f) Box(l, areaB, r, bottom) else null, null)
+            DualLayout.MUSIC -> DualFrame(layout, solo, null, if (barH > 0f) Box(l, areaB, r, bottom) else null, null, solo)
+            DualLayout.HIGHWAY -> DualFrame(layout, null, Box(l, hwTop, r, areaB), if (barH > 0f) Box(l, areaB, r, bottom) else null, null, solo)
             DualLayout.SPLIT -> {
                 val w = r - l
                 val musicW = (w * SPLIT_MUSIC_FRACTION).coerceIn(w * SPLIT_MIN, w * SPLIT_MAX)
@@ -153,7 +159,8 @@ object DualGeometry {
                     music = Box(l, 0f, mx, bottom),
                     highway = Box(mx + div, hwTop, r, areaB),
                     bar = if (barH > 0f) Box(mx + div, areaB, r, bottom) else null,
-                    divider = Box(mx, 0f, mx + div, bottom)
+                    divider = Box(mx, 0f, mx + div, bottom),
+                    soloMusic = solo
                 )
             }
         }

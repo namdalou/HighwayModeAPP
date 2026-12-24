@@ -71,14 +71,17 @@ class CarAudioPainter(private val bands: Int) {
     private var tintTop = STD_TOP
     private var colorsVersion = 0
 
-    fun setColors(bottoms: IntArray, tops: IntArray, uniform: Boolean) {
-        val auth = uniform && bottoms[0] == STD_BOTTOM && tops[0] == STD_TOP
-        val b = if (uniform) bottoms[0] else bottoms[bottoms.size / 2]
-        val t = if (uniform) tops[0] else tops[tops.size / 2]
-        if (auth == authentic && b == tintBottom && t == tintTop) return
+    /**
+     * 照明の色（下・上）。昔のデッキの照明と同じく、全部の列を 1 つの色で光らせる
+     * （帯ごとに色が違う設定では真ん中の帯の色。「グラデーション」では全体の色がゆっくり変わる）
+     * @param uniform どの帯も同じ色（標準の青なら、本物の色で描く）
+     */
+    fun setColors(bottom: Int, top: Int, uniform: Boolean) {
+        val auth = uniform && bottom == STD_BOTTOM && top == STD_TOP
+        if (auth == authentic && bottom == tintBottom && top == tintTop) return
         authentic = auth
-        tintBottom = b
-        tintTop = t
+        tintBottom = bottom
+        tintTop = top
         colorsVersion++
     }
 
@@ -166,7 +169,10 @@ class CarAudioPainter(private val bands: Int) {
         }
     }
 
-    fun draw(c: Canvas, r: RectF, style: Int, vis: FloatArray, scale: Float, dtSec: Float) {
+    /**
+     * @param gridH 段の数を決める区画の高さ（v2.26。[SpectrumPainter.draw] の gridH）
+     */
+    fun draw(c: Canvas, r: RectF, style: Int, vis: FloatArray, scale: Float, dtSec: Float, gridH: Float = r.height()) {
         if (r.width() < 8f || r.height() < 8f || scale <= 0f) return
         animating = false
         if (style != lastStyle) {
@@ -182,7 +188,7 @@ class CarAudioPainter(private val bands: Int) {
         when (style) {
             STYLE_STEREO -> drawStereo(c, r, vis, scale, dt)
             STYLE_EQ -> drawEq(c, r, vis, scale, dt)
-            else -> drawBlue(c, r, vis, scale, dt)
+            else -> drawBlue(c, r, vis, scale, dt, gridH)
         }
     }
 
@@ -354,15 +360,16 @@ class CarAudioPainter(private val bands: Int) {
 
     // ================================================================== ブルー（奥へすぼまる 20 本・浮かぶピーク）
 
-    private fun drawBlue(c: Canvas, r: RectF, vis: FloatArray, scale: Float, dt: Float) {
+    private fun drawBlue(c: Canvas, r: RectF, vis: FloatArray, scale: Float, dt: Float, gridH: Float) {
         val m = 20
         resample(vis, m, CA_GAIN)
         ballistics(m, dt, rise = 24f, fall = 3.6f)
         area.set(r)
         val fw = area.width()
         val fh = area.height()
-        // 段の数: 動画は約 30 段の細い段。小さな区画では段が細くなりすぎないよう減らす（1 段 4.2 単位以上）
-        val rows = (fh / 4.2f).toInt().coerceIn(16, 30)
+        // 段の数: 動画は約 30 段の細い段。小さな区画では段が細くなりすぎないよう減らす（1 段 4.2 単位以上）。
+        // どの画面でも、音楽だけの画面と同じ段数にする（v2.26）
+        val rows = (gridH / 4.2f).toInt().coerceIn(16, 30)
         val unit = fh / rows
         val segH = unit * 0.5f
         val pitch = fw / m
