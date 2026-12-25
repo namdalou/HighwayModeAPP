@@ -1029,6 +1029,14 @@ class PlayerRenderer {
         return lay.seekTouch.contains((x - ox) / scale, (y - oy) / scale)
     }
 
+    /** 前の曲・次の曲のボタンの上か（車の画面で、すばやく続けて押した分も数えるため） */
+    fun isSkipAt(x: Float, y: Float): Boolean {
+        if (scale <= 0f) return false
+        val vx = (x - ox) / scale
+        val vy = (y - oy) / scale
+        return lay.prev.contains(vx, vy) || lay.next.contains(vx, vy)
+    }
+
     /** 指の位置に合わせて、バーの現在位置を動かす */
     fun scrubTo(x: Float) {
         if (scale <= 0f) return

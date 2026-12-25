@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.example.highwaymode.core.dual.PanelForm
 import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.core.engine.FacilityView
 import com.example.highwaymode.core.engine.HighwaySnapshot
@@ -39,6 +40,11 @@ class PanelRenderer(var density: Float) {
     /** 見出しの右端に時計を出す（車の画面では出さない） */
     var showClock: Boolean = true
     /**
+     * 縦長の並び（見出し・状態の段つき）を使う、施設 1 行の高さの下限 [dp]。1 行がこれより低くなる区画では、
+     * 横長と同じ大きな行の並びにする（v2.28。[PanelForm]。車の画面は CAR_MIN_ROW_DP）
+     */
+    var minRowDp: Float = PanelForm.PHONE_MIN_ROW_DP
+    /**
      * 右上に Android Auto のボタンが出ている間、いちばん上の段の右側に空けておく幅 [px]（0 = 空けない）。
      * 縦長の表示では見出しの右側に使う。
      */
@@ -64,11 +70,11 @@ class PanelRenderer(var density: Float) {
         /** ［現在地へ］ */
         const val BUTTON_PAGE_HOME = 12
 
+        /** 制限速度が、標識の登録ではなく道路の種別から推定した値のとき */
+        private const val NOTE_ESTIMATED = "（制限は推定）"
+
         /** 先のページを見ていて操作が無ければ、現在地のページに戻るまで */
         const val PAGE_AUTO_RETURN_MS = 20_000L
-
-        /** これより横に長い区画は、左に走行中の情報・右に施設の一覧の 2 列にする（幅 ÷ 高さ） */
-        const val WIDE_ASPECT = 1.75f
     }
 
     // ================================================================== ページ送り（先の施設）
@@ -182,14 +188,6 @@ class PanelRenderer(var density: Float) {
         }
     }
 
-    /**
-     * 画面の形による表示の種類。
-     *  - WIDE: 横に長い（ハイウェイだけの表示など）。左に走行中の情報、右（運転席側）に施設の一覧
-     *  - MEDIUM: 横長（2 画面の右側）。施設の一覧を大きく、下の段に路線・制限速度・車速
-     *  - PORTRAIT: 縦長（スマホ縦画面）
-     */
-    private enum class Mode { PORTRAIT, MEDIUM, WIDE }
-
     /** いま描いている区画の上端（右上のボタンの位置を区画の中の位置にするため） */
     private var panelTop = 0f
 
@@ -206,13 +204,9 @@ class PanelRenderer(var density: Float) {
         panelTop = t0
         val w0 = r0 - l0
         val h0 = b0 - t0
-        val mode = when {
-            w0 >= h0 * WIDE_ASPECT -> Mode.WIDE
-            w0 > h0 -> Mode.MEDIUM
-            else -> Mode.PORTRAIT
-        }
-        val landscape = mode != Mode.PORTRAIT
-        val pad = if (landscape) (h0 * 0.014f).coerceIn(dp(4f), dp(8f)) else dp(8f)
+        val mode = PanelForm.choose(w0, h0, density, minRowDp, showButtons)
+        val landscape = mode != PanelForm.PORTRAIT
+        val pad = if (landscape) (h0 * 0.014f).coerceIn(dp(4f), dp(8f)) else dp(PanelForm.PORTRAIT_PAD_DP)
         val left = l0 + pad
         val right = r0 - pad
         val top = t0 + pad
@@ -223,7 +217,7 @@ class PanelRenderer(var density: Float) {
         if (page > 0 && (!onHighway(s) || System.currentTimeMillis() - pageTouchedMs > PAGE_AUTO_RETURN_MS)) page = 0
 
         when (mode) {
-            Mode.WIDE -> {
+            PanelForm.WIDE -> {
                 // 左: 路線・注意・渋滞・この先の路線・制限速度と車速 ／ 右（運転席側）: 施設の一覧
                 val infoW = ((right - left) * 0.37f).coerceIn(dp(200f), dp(420f))
                 val gap = dp(12f)
@@ -231,19 +225,20 @@ class PanelRenderer(var density: Float) {
                 fill.color = 0xFF1F252E.toInt()
                 val dx = left + infoW + gap / 2
                 c.drawRect(dx - dp(0.75f), top + dp(4f), dx + dp(0.75f), bottom - dp(4f), fill)
-                drawMainArea(c, s, left + infoW + gap, top, right, bottom, Mode.WIDE)
+                drawMainArea(c, s, left + infoW + gap, top, right, bottom, PanelForm.WIDE)
             }
-            Mode.MEDIUM -> drawMainArea(c, s, left, top, right, bottom, Mode.MEDIUM)
-            Mode.PORTRAIT -> {
-                val headerH = ((bottom - top) * 0.115f).coerceIn(dp(56f), dp(96f))
+            PanelForm.MEDIUM -> drawMainArea(c, s, left, top, right, bottom, PanelForm.MEDIUM)
+            PanelForm.PORTRAIT -> {
+                // 段の高さは PanelForm の値（並べ方を決めるときの計算と同じ）
+                val headerH = ((bottom - top) * PanelForm.PORTRAIT_HEADER_K).coerceIn(dp(PanelForm.PORTRAIT_HEADER_MIN_DP), dp(PanelForm.PORTRAIT_HEADER_MAX_DP))
                 drawHeader(c, s, left, top, right, top + headerH, showSubLine = true, nowMs = nowMs)
-                val buttonsH = if (showButtons) dp(50f) else 0f
+                val buttonsH = if (showButtons) dp(PanelForm.PORTRAIT_BUTTONS_DP) else 0f
                 val btnTop = bottom - buttonsH
                 if (showButtons) drawButtons(c, left, btnTop, right, bottom)
-                val mainBottom = if (showButtons) btnTop - pad else bottom - (if (attribution) dp(10f) else 0f)
-                val statusH = dp(52f)
+                val mainBottom = if (showButtons) btnTop - pad else bottom - (if (attribution) dp(PanelForm.PORTRAIT_ATTRIBUTION_DP) else 0f)
+                val statusH = dp(PanelForm.PORTRAIT_STATUS_DP)
                 drawStatusRow(c, s, left, mainBottom - statusH, right, mainBottom)
-                drawMainArea(c, s, left, top + headerH + pad, right, mainBottom - statusH - pad, Mode.PORTRAIT)
+                drawMainArea(c, s, left, top + headerH + pad, right, mainBottom - statusH - pad, PanelForm.PORTRAIT)
                 if (!showButtons && attribution) drawAttribution(c, r0, b0)
             }
         }
@@ -379,8 +374,8 @@ class PanelRenderer(var density: Float) {
         return if (showCamerasInList && displayMode != 2 && s.cameras.isNotEmpty()) (base + s.cameras).sortedBy { it.distanceM } else base
     }
 
-    /** 1 ページの行数と行の高さ */
-    private fun rowsFor(areaH: Float, landscape: Boolean): Pair<Int, Float> = when (displayMode) {
+    /** 1 ページの行数と行の高さ（@param rowW 行の幅） */
+    private fun rowsFor(areaH: Float, landscape: Boolean, rowW: Float): Pair<Int, Float> = when (displayMode) {
         1 -> {
             val rh = if (landscape) max(areaH / 5f, dp(56f)) else dp(68f)
             val n = max(1, (areaH / rh).toInt())
@@ -391,8 +386,10 @@ class PanelRenderer(var density: Float) {
             n to (if (landscape) areaH / n else min(areaH / n, dp(150f)))
         }
         else -> if (landscape) {
-            // 大きく: 3 件（縦に十分な余裕があれば 4 件）
-            val n = if (areaH / 4 >= dp(118f)) 4 else 3
+            // 大きく: 3 件（縦に十分な余裕があれば 4 件）。
+            // 行の幅が高さのわりに狭いと、名前が距離に押されて小さくなるので、そのときも（読める高さが残るなら）4 件（v2.28）
+            val q = areaH / 4
+            val n = if (q >= dp(118f) || q >= dp(84f) && rowW < areaH / 3 * 3.2f) 4 else 3
             n to areaH / n
         } else {
             val n = if (areaH / 4 >= dp(135f)) 4 else 3
@@ -434,13 +431,13 @@ class PanelRenderer(var density: Float) {
         return t
     }
 
-    private fun drawMainArea(c: Canvas, s: HighwaySnapshot?, l: Float, t0: Float, r: Float, b: Float, mode: Mode) {
-        val landscape = mode != Mode.PORTRAIT
+    private fun drawMainArea(c: Canvas, s: HighwaySnapshot?, l: Float, t0: Float, r: Float, b: Float, mode: PanelForm) {
+        val landscape = mode != PanelForm.PORTRAIT
         // 下の段の高さ（横長: 自車・路線・出典・制限速度・車速。横に長い画面は速度を左の欄に出すので低く）
         val bottomH = when (mode) {
-            Mode.MEDIUM -> ((b - t0) * 0.13f).coerceIn(dp(30f), dp(50f))
-            Mode.WIDE -> ((b - t0) * 0.10f).coerceIn(dp(24f), dp(40f))
-            Mode.PORTRAIT -> 0f
+            PanelForm.MEDIUM -> ((b - t0) * 0.13f).coerceIn(dp(30f), dp(50f))
+            PanelForm.WIDE -> ((b - t0) * 0.10f).coerceIn(dp(24f), dp(40f))
+            PanelForm.PORTRAIT -> 0f
         }
         // 右上のボタン（Android Auto。操作した直後だけ出る）が出ている間は、一覧の列をボタンの下へずらす
         // （ずらさないと［︿ この先］［現在地へ］がボタンに隠れる。ボタンが隠れたら画面いっぱいに戻る。
@@ -457,20 +454,21 @@ class PanelRenderer(var density: Float) {
         }
         var t = top0
         // 縦長: 注意の帯は一番上（従来どおり）
-        if (mode == Mode.PORTRAIT) t = drawBanners(c, s, l, t, r, b - t0, landscape = false, withData = false)
+        if (mode == PanelForm.PORTRAIT) t = drawBanners(c, s, l, t, r, b - t0, landscape = false, withData = false)
 
         // ---- ページ送りの帯（ここに右上のボタンが重なる）・一覧の範囲
         val list = itemsFor(s)
-        val pageBarH = if (landscape) ((b - t0) * 0.10f).coerceIn(dp(30f), dp(46f)) else dp(42f)
+        val pageBarH = if (landscape) ((b - t0) * 0.10f).coerceIn(dp(30f), dp(46f)) else dp(PanelForm.PORTRAIT_PAGE_BAR_DP)
         val pbTop = t
-        t += pageBarH + (if (landscape) dp(5f) else dp(6f))
+        t += pageBarH + (if (landscape) dp(5f) else dp(PanelForm.PORTRAIT_PAGE_GAP_DP))
         // 2 画面の右側: 注意の帯はページ送りの下に（横に長い画面は左の欄に出す）
-        if (mode == Mode.MEDIUM) t = drawBanners(c, s, l, t, r, b - t0, landscape = true, withData = true)
-        val markerH = if (landscape) bottomH else dp(40f)
+        if (mode == PanelForm.MEDIUM) t = drawBanners(c, s, l, t, r, b - t0, landscape = true, withData = true)
+        val markerH = if (landscape) bottomH else dp(PanelForm.PORTRAIT_MARKER_DP)
         val listTop = t
         val rowsBottom = b - markerH
         val areaH = rowsBottom - listTop
-        val (n, rowH) = rowsFor(areaH, landscape)
+        val rowLeft = l + (if (landscape) dp(40f) else dp(38f))
+        val (n, rowH) = rowsFor(areaH, landscape, r - rowLeft)
         val pages = max(1, (list.size + n - 1) / n)
         pageCount = pages
         val pg = page.coerceIn(0, pages - 1)
@@ -481,7 +479,6 @@ class PanelRenderer(var density: Float) {
 
         // ---- 道路の帯（下=現在地。先のページでは下端を点線にする）
         val stripX = l + (if (landscape) dp(17f) else dp(16f))
-        val rowLeft = l + (if (landscape) dp(40f) else dp(38f))
         val carY = b - markerH / 2
         val stripW = if (landscape) dp(11f) else dp(10f)
         val linkK = if (landscape) 0.70f else 0.69f
@@ -726,7 +723,11 @@ class PanelRenderer(var density: Float) {
         }
     }
 
-    /** 左の欄の下: 走行中の区間の制限速度（標識）と車速を大きく */
+    /**
+     * 左の欄の下: 走行中の区間の制限速度（標識）と車速を大きく。
+     * 3 桁の車速と「km/h」が横に並ばない狭い欄（800×480 で横に Android Auto の列がある車など）では、
+     * 「km/h」を数字の下に置く（v2.28。v2.27 までは右の一覧にはみ出していた）
+     */
     private fun drawSpeedBlock(c: Canvas, s: HighwaySnapshot?, onHw: Boolean, l: Float, t: Float, r: Float, b: Float) {
         val h = b - t
         val cy = (t + b) / 2
@@ -746,21 +747,39 @@ class PanelRenderer(var density: Float) {
             x += rad * 2 + h * 0.18f
         }
         val spText = s?.speedKmh?.let { max(0, it.roundToInt()).toString() } ?: "--"
-        val baseY = cy + h * 0.29f
         text.color = cText
         text.textSize = h * 0.80f
-        val nw = text.measureText(spText)
         text.textAlign = Paint.Align.LEFT
-        c.drawText(spText, x, baseY, text)
-        x += nw + h * 0.06f
         textNormal.textAlign = Paint.Align.LEFT
         textNormal.color = cSub
         textNormal.textSize = h * 0.26f
-        c.drawText("km/h", x, baseY, textNormal)
-        if (lim != null && s?.limitTagged == false) {
-            // 標識の登録が無く、道路の種別から推定した制限速度
-            textNormal.textSize = h * 0.22f
-            c.drawText("（制限は推定）", x, baseY - h * 0.34f, textNormal)
+        val unitW = textNormal.measureText("km/h")
+        // 並べ方は 3 桁の幅で決める（100km/h をまたぐたびに、数字の大きさ・位置が変わらないように）。
+        // 欄の右には区切り線までのすき間があるので、わずかなはみ出しは横に並べたままにする
+        val w3 = text.measureText("000")
+        val estimated = lim != null && s?.limitTagged == false
+        if (x + w3 + h * 0.06f + unitW <= r + dp(3f)) {
+            val baseY = cy + h * 0.29f
+            val nw = text.measureText(spText)
+            c.drawText(spText, x, baseY, text)
+            x += nw + h * 0.06f
+            c.drawText("km/h", x, baseY, textNormal)
+            if (estimated) {
+                // 標識の登録が無く、道路の種別から推定した制限速度
+                textNormal.textSize = fitSize(textNormal, NOTE_ESTIMATED, r - x, h * 0.22f)
+                c.drawText(NOTE_ESTIMATED, x, baseY - h * 0.34f, textNormal)
+            }
+        } else {
+            // 数字の下に単位（と「制限は推定」）。数字＋単位の高さが標識の高さとそろうように
+            if (x + w3 > r) text.textSize = h * 0.80f * (r - x) / w3
+            c.drawText(spText, x, cy + h * 0.15f, text)
+            val unitY = cy + h * 0.43f
+            c.drawText("km/h", x, unitY, textNormal)
+            if (estimated) {
+                x += unitW + h * 0.04f
+                textNormal.textSize = fitSize(textNormal, NOTE_ESTIMATED, r - x, h * 0.22f)
+                c.drawText(NOTE_ESTIMATED, x, unitY, textNormal)
+            }
         }
     }
 
@@ -809,13 +828,13 @@ class PanelRenderer(var density: Float) {
      * 地図の出典は、空いている所に小さく。
      */
     private fun drawBottomRow(
-        c: Canvas, s: HighwaySnapshot?, pg: Int, l: Float, t: Float, r: Float, b: Float, stripX: Float, rowLeft: Float, mode: Mode
+        c: Canvas, s: HighwaySnapshot?, pg: Int, l: Float, t: Float, r: Float, b: Float, stripX: Float, rowLeft: Float, mode: PanelForm
     ) {
         val h = b - t
         val cy = (t + b) / 2
         val onHw = onHighway(s)
         // ---- 右: 制限速度・車速（2 画面の右側だけ）
-        val speedLeft = if (mode == Mode.MEDIUM) drawSpeedGroup(c, s, onHw, r, t, b) else r
+        val speedLeft = if (mode == PanelForm.MEDIUM) drawSpeedGroup(c, s, onHw, r, t, b) else r
         val rightLimit = speedLeft - dp(10f)
         // ---- 左: 自車と路線 /［﹀ 手前へ］
         var midL: Float
@@ -838,7 +857,7 @@ class PanelRenderer(var density: Float) {
                         textNormal.textSize = fitSize(textNormal, msg, maxW, h * 0.42f)
                         drawTextCentered(c, ellipsize(textNormal, msg, maxW), midL, t + h * 0.38f, textNormal, Paint.Align.LEFT)
                     }
-                } else if (mode == Mode.MEDIUM && maxW > dp(60f)) {
+                } else if (mode == PanelForm.MEDIUM && maxW > dp(60f)) {
                     // 走行中の路線（見出しの代わり）。SA/PA で停車中はその旨
                     if (s.status == EngineStatus.REST_STOP) {
                         text.color = cText
@@ -1233,13 +1252,25 @@ class PanelRenderer(var density: Float) {
         }
         for ((label, color) in tags) {
             text.textSize = iconSize * 0.5f
-            val w = text.measureText(label) + iconSize * 0.4f
-            if (ix + w >= r - dp(4f)) break
+            var shown = label
+            var w = text.measureText(label) + iconSize * 0.4f
+            if (ix + w >= r - dp(4f)) {
+                // 入らない札は、文字を少し小さくして出す（v2.28。狭い区画で、渋滞・カーナビの案内の札が消えないように）。
+                // カーナビの案内は、それでも入らなければ末尾を省く（数字の入る札は、途中で切ると違う値に見えるので省かない）
+                val room = r - dp(5f) - ix - iconSize * 0.3f
+                val nav = color == cNav
+                text.textSize = fitSize(text, label, room, iconSize * 0.5f, minScale = 0.7f)
+                if (text.measureText(label) > room) {
+                    if (!nav || room < iconSize * 2.2f) break
+                    shown = ellipsize(text, label, room)
+                }
+                w = text.measureText(shown) + iconSize * 0.3f
+            }
             rect.set(ix, iy, ix + w, iy + iconSize)
             fill.color = color
             c.drawRoundRect(rect, dp(3f), dp(3f), fill)
             text.color = cText
-            drawTextCentered(c, label, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
+            drawTextCentered(c, shown, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
             ix += w + dp(5f)
         }
         for (a in f.amenities) {

@@ -45,6 +45,8 @@ class ModeBarRenderer(var density: Float) {
          * いつまでも流れ始めなかった（スマホのハイウェイだけの表示では v2.15 から起きていた）
          */
         private const val MARQUEE_RESET_GAP_MS = 2000L
+        /** ボタンの間・端のすき間を押したとき、これより近いボタンを押したことにする [dp] */
+        private const val SNAP_DP = 12f
     }
 
     enum class Target { MUSIC, SPLIT, HIGHWAY, MENU, PLAY_PAUSE, OPEN_SPLIT }
@@ -201,8 +203,18 @@ class ModeBarRenderer(var density: Float) {
         published = ArrayList(hits)
     }
 
-    /** タップされた場所の操作（描画と別スレッドから呼んでよい） */
-    fun hitAt(x: Float, y: Float): Target? = published.firstOrNull { it.rect.contains(x, y) }?.target
+    /**
+     * タップされた場所の操作（描画と別スレッドから呼んでよい）。
+     * ボタンの間・端のすき間なら、いちばん近いボタン（v2.28。小さい画面で、少し外れて押しても効くように）
+     */
+    fun hitAt(x: Float, y: Float): Target? {
+        val list = published
+        list.firstOrNull { it.rect.contains(x, y) }?.let { return it.target }
+        val near = list.minByOrNull { gapX(it.rect, x) } ?: return null
+        return if (gapX(near.rect, x) <= dp(SNAP_DP)) near.target else null
+    }
+
+    private fun gapX(r: RectF, x: Float): Float = max(0f, max(r.left - x, x - r.right))
 
     // ================================================================== 切替ボタン
 
