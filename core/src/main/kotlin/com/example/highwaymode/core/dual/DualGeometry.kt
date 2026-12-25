@@ -33,7 +33,15 @@ class DualFrame(
     val divider: Box?,
     val soloMusic: Box,
     val stacked: Boolean = false
-)
+) {
+    /**
+     * タップの位置を、いちばん近い区画の中に寄せる（v2.28）。画面の端の余白（表示範囲の外側）を触ったときも、
+     * すぐ内側のボタンを押したことにする（下のバーの下・横の余白など）
+     */
+    fun snapX(x: Float): Float = x.coerceIn(soloMusic.l, soloMusic.r - 1f)
+
+    fun snapY(y: Float): Float = y.coerceIn(0f, (bar ?: soloMusic).b - 1f)
+}
 
 /**
  * 車の画面・スマホ画面の区画割り（描画とタップ判定の両方で使う）。

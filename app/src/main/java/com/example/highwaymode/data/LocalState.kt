@@ -21,4 +21,36 @@ class LocalState(context: Context) {
     var updateAskedMs: Long
         get() = sp.getLong("update_asked_ms", 0L)
         set(v) = sp.edit().putLong("update_asked_ms", v).apply()
+
+    // ---- 車の画面ごとの記録（v2.28。名前は CarScreenKey。車によって違うので、画面の大きさ・Android Auto の列の位置で分ける）
+
+    /** 最後に使った車の画面（つないだ直後、画面の見分けが付くまでの間の右上のボタンを決めるのに使う） */
+    var carLastScreen: String
+        get() = sp.getString("car_last_screen", "") ?: ""
+        set(v) = sp.edit().putString("car_last_screen", v).apply()
+
+    /** この車の画面で、画面のタップが届いたことがある（右上のボタンを 1 つに減らす） */
+    fun carTouchSeen(screen: String): Boolean = screen in screens("car_touch_screens")
+
+    fun noteCarTouch(screen: String) = addScreen("car_touch_screens", screen)
+
+    /**
+     * この車の画面では、Action.PAN を入れると余計なボタンが出る（タッチできない車。PAN を入れない）。
+     * 取り違えて入れないままになると、タッチできる車で画面のボタンが効かなくなるので、別々の 2 回で出たときだけ、そうとみなす
+     */
+    fun carPanButton(screen: String): Boolean = "$screen x2" in screens("car_pan_button_screens")
+
+    fun noteCarPanButton(screen: String) =
+        addScreen("car_pan_button_screens", if (screen in screens("car_pan_button_screens")) "$screen x2" else screen)
+
+    /** 車の画面ごとの記録を消す（タッチの受け取り方の設定を変えたとき。確かめ直す） */
+    fun clearCarScreens() = sp.edit().remove("car_touch_screens").remove("car_pan_button_screens").apply()
+
+    private fun screens(key: String): Set<String> = sp.getStringSet(key, null) ?: emptySet()
+
+    private fun addScreen(key: String, screen: String) {
+        val now = screens(key)
+        // 取り出した集合は書き換えられないので、写しに足して保存する
+        if (screen !in now) sp.edit().putStringSet(key, now + screen).apply()
+    }
 }

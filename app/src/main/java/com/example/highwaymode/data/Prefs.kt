@@ -164,13 +164,12 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt(KEY_STRIP_EXTRA, v.coerceIn(0, 2)).apply()
 
     /**
-     * 車の画面にタッチ操作（画面のタップ）が届いたことがあるか（v2.18）。届いたことがあれば、右上のボタン（Android Auto が出す）を
-     * 1 つだけにする（画面の切替・メニューは下部バーで操作できるため）。一度も届いていない車（タッチのできない車・ダイヤル操作の車）では、
-     * 右上のボタンに画面切替・メニューを残す
+     * 車の画面のタッチの受け取り方（v2.28。開発者向け設定）。0 = 自動（標準。テンプレートに Action.PAN を入れる。タッチできない車で
+     * 余計なボタンが出たら外す）、1 = いつも入れる、2 = 入れない（v2.27 までと同じ）
      */
-    var carTouch: Boolean
-        get() = sp.getBoolean(KEY_CAR_TOUCH, false)
-        set(v) = sp.edit().putBoolean(KEY_CAR_TOUCH, v).apply()
+    var carPan: Int
+        get() = sp.getInt(KEY_CAR_PAN, 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt(KEY_CAR_PAN, v.coerceIn(0, 2)).apply()
 
     /**
      * 車の画面を 60fps で描く（v2.21。開発者向け設定の試験の項目。既定は 30fps）。
@@ -277,7 +276,7 @@ class Prefs(context: Context) {
         private const val KEY_NAV_SYNC = "nav_sync_google_maps"
         private const val KEY_NAV_BANNER = "nav_banner_music"
         private const val KEY_STRIP_EXTRA = "car_strip_extra"
-        private const val KEY_CAR_TOUCH = "car_touch_seen"
+        private const val KEY_CAR_PAN = "car_pan"
         private const val KEY_CAR_FPS60 = "car_fps60"
         private const val KEY_FIRST_USE = "first_use_ms"
         private const val KEY_HIGHWAY_TRIPS = "highway_trips"

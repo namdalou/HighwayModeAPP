@@ -4,6 +4,7 @@ import com.example.highwaymode.core.dual.Box
 import com.example.highwaymode.core.dual.DualGeometry
 import com.example.highwaymode.core.dual.DualLayout
 import com.example.highwaymode.core.dual.HighwayPresence
+import com.example.highwaymode.core.dual.PanelForm
 import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.core.engine.HighwayEngine
 import com.example.highwaymode.core.geo.Geo
@@ -313,6 +314,60 @@ class DualModeTest {
         for (lay in DualLayout.values()) {
             val f = DualGeometry.phone(1080f, 2200f, lay, 2.75f)
             assertNotNull("スマホは常にバーを表示", f.bar)
+        }
+    }
+
+    // ================================================================== ハイウェイ側の並べ方（v2.28）
+
+    /** 車の画面のハイウェイ側の並べ方 */
+    private fun carForm(w: Int, h: Int, density: Float, lay: DualLayout, l: Int = 0, r: Int = w, bottom: Int = h): PanelForm {
+        val b = DualGeometry.car(w.toFloat(), h.toFloat(), l.toFloat(), r.toFloat(), 0f, lay, true, density, bottom.toFloat()).highway!!
+        return PanelForm.choose(b.w, b.h, density, PanelForm.CAR_MIN_ROW_DP, buttons = false)
+    }
+
+    @Test
+    fun panelForm_carSplitKeepsRowsLarge() {
+        // 利用者の車（800×480、右に Android Auto の列）: 2 画面のハイウェイ側は 377×389 画素で、ほんの少しだけ縦に長い。
+        // v2.27 までは「縦が長ければ縦長の並び」だったので、施設の 1 行が約 40 画素になり、読めなかった
+        val b = DualGeometry.car(800f, 480f, 14f, 696f, 0f, DualLayout.SPLIT, true, 1.125f, 452f).highway!!
+        println("この車の 2 画面のハイウェイ側 $b（縦長の並びなら 1 行 %.0f dp）".format(PanelForm.portraitRowDp(b.h / 1.125f, false)))
+        assertTrue("縦が少し長い", b.h > b.w)
+        assertTrue("縦長の並びでは行が小さすぎる", PanelForm.portraitRowDp(b.h / 1.125f, false) < 50f)
+        assertEquals(PanelForm.MEDIUM, carForm(800, 480, 1.125f, DualLayout.SPLIT, 14, 696, 452))
+        // ハイウェイだけの表示は、今までどおり左右の 2 列
+        assertEquals(PanelForm.WIDE, carForm(800, 480, 1.125f, DualLayout.HIGHWAY, 14, 696, 452))
+        // 利用者の前からの車（800×480、下に Android Auto の列）も、今までどおり
+        assertEquals(PanelForm.MEDIUM, carForm(800, 480, 1f, DualLayout.SPLIT, bottom = 383))
+        assertEquals(PanelForm.WIDE, carForm(800, 480, 1f, DualLayout.HIGHWAY, bottom = 383))
+        // ふつうの横長の画面の 2 画面・ハイウェイだけ（v2.27 と同じ）
+        for ((s, forms) in listOf(
+            Triple(1280, 720, 1.25f) to (PanelForm.MEDIUM to PanelForm.WIDE),
+            Triple(1920, 720, 1.5f) to (PanelForm.MEDIUM to PanelForm.WIDE),
+            Triple(1024, 600, 1f) to (PanelForm.MEDIUM to PanelForm.WIDE)
+        )) {
+            assertEquals("$s の 2 画面", forms.first, carForm(s.first, s.second, s.third, DualLayout.SPLIT))
+            assertEquals("$s のハイウェイだけ", forms.second, carForm(s.first, s.second, s.third, DualLayout.HIGHWAY))
+        }
+        // 縦に長い車の画面で高さが十分あれば、今までどおり縦長の並び（ハイウェイだけの表示）
+        assertEquals(PanelForm.PORTRAIT, carForm(1080, 1920, 1.5f, DualLayout.HIGHWAY))
+        assertEquals(PanelForm.PORTRAIT, carForm(768, 1024, 1f, DualLayout.HIGHWAY))
+    }
+
+    @Test
+    fun panelForm_phonePortraitIsUnchanged() {
+        fun form(wDp: Float, hDp: Float): PanelForm {
+            val d = 2.625f
+            val b = DualGeometry.phone(wDp * d, hDp * d, DualLayout.SPLIT, d).highway!!
+            return PanelForm.choose(b.w, b.h, d, PanelForm.PHONE_MIN_ROW_DP, buttons = true)
+        }
+        // ふつうのスマホの縦画面の 2 画面（上にハイウェイ）は、今までどおり縦長の並び
+        for ((w, h) in listOf(411f to 842f, 393f to 780f, 360f to 708f)) assertEquals("$w×$h", PanelForm.PORTRAIT, form(w, h))
+        // 縦に短いスマホでは、施設の行が読めない高さになるので、大きな行の並び
+        for ((w, h) in listOf(360f to 650f, 360f to 620f)) assertEquals("$w×$h", PanelForm.MEDIUM, form(w, h))
+        // ハイウェイだけの表示は、どれも縦長の並び
+        for ((w, h) in listOf(411f to 842f, 360f to 620f)) {
+            val b = DualGeometry.phone(w * 2f, h * 2f, DualLayout.HIGHWAY, 2f).highway!!
+            assertEquals("$w×$h", PanelForm.PORTRAIT, PanelForm.choose(b.w, b.h, 2f, PanelForm.PHONE_MIN_ROW_DP, buttons = true))
         }
     }
 }

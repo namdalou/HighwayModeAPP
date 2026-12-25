@@ -271,7 +271,7 @@ class DevSettingsActivity : Activity() {
         ui.actionRow(aa, "動作状態（詳細）", "常駐サービス・GPS・電池・通信・渋滞情報・曲情報") {
             SettingsDialogs.showRunStatus(this)
         }
-        ui.actionRow(aa, "車の画面の表示範囲（確認用）", "右上のボタンと一覧が重なるとき・カクつくときの確認用（画面の大きさ・Android Auto が知らせた範囲・下げた量・描画の様子）") {
+        ui.actionRow(aa, "車の画面の表示範囲（確認用）", "右上のボタンと一覧が重なるとき・画面のボタンが反応しないとき・カクつくときの確認用（画面の大きさ・Android Auto が知らせた範囲・届いたタッチ・描画の様子）") {
             val msg = com.example.highwaymode.car.DualCarScreen.areaInfo
             AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
                 .setTitle("車の画面の表示範囲")
@@ -293,6 +293,18 @@ class DevSettingsActivity : Activity() {
             prefs.carFps60
         ) {
             prefs.carFps60 = it
+            com.example.highwaymode.data.AppSettings.changed(this)
+        }
+
+        ui.choiceRow(
+            aa, "車の画面のタッチの受け取り方",
+            arrayOf("自動（標準）", "いつも指定を入れる", "指定を入れない（v2.27 までと同じ）"), prefs.carPan,
+            "車の画面の下のボタン（音楽・2画面・ハイウェイ）が反応しないとき・反応が遅いときに、切り替えて比べます。" +
+                "指定（Action.PAN）を入れたアプリにだけ、Android Auto は画面のタッチを知らせます。" +
+                "自動では、タッチできない車で余計なボタンが出たときだけ外します。変えると、車の画面ごとの記録も消して確かめ直します（約 2 秒で反映）"
+        ) {
+            prefs.carPan = it
+            com.example.highwaymode.data.LocalState(this).clearCarScreens()
             com.example.highwaymode.data.AppSettings.changed(this)
         }
 
