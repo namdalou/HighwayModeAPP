@@ -168,9 +168,12 @@ class PanProbe(private val density: Float) {
 }
 
 /**
- * 画面を 2 回続けてたたいたときの扱い。Android Auto はダブルタップを「2 倍に拡大」（onScale）として知らせ、
- * タップとしては知らせないことがある。ボタンを続けて押したときも効くように、これもタップとして扱う
- * （直前のタップが届いていたら、これまでどおり 1 回と数える）。
+ * 画面をすばやく続けて押したときの扱い。
+ *
+ * Android Auto はダブルタップを「2 倍に拡大」（onScale）として知らせる。1 回目のタップは、先に onClick で知らせる車と、
+ * 知らせない車が考えられる（拡大だけを使っていないと、続けて押したボタンが効かない）。また、どちらも onClick で届くこともある。
+ * どの届き方でも、押した回数と「すばやく続けた 2 回目以降か」が同じになるようにそろえる。
+ * 2 回目以降をどう使うかは呼ぶ側が決める（ページ送り・曲送りは押した分だけ、画面の切替・メニューは 1 回）
  */
 class TapFilter(density: Float) {
     private val near = 48f * density
@@ -178,26 +181,31 @@ class TapFilter(density: Float) {
     private var lastY = 0f
     private var lastAt = NEVER
 
-    /** タップが届いた */
-    fun onClick(x: Float, y: Float, nowMs: Long) {
+    /** タップが届いた。@return すばやく続けて同じ所を押した 2 回目以降 */
+    fun onClick(x: Float, y: Float, nowMs: Long): Boolean {
+        val again = lastAt != NEVER && nowMs - lastAt < REPEAT_MS && hypot(x - lastX, y - lastY) < near
         lastX = x
         lastY = y
         lastAt = nowMs
+        return again
     }
 
-    /** 「拡大・縮小」が届いた。@return タップとして扱う */
-    fun onScale(x: Float, y: Float, factor: Float, nowMs: Long): Boolean {
+    /**
+     * 「拡大・縮小」が届いた。
+     * @return ダブルタップなら、まだ数えていないタップの数: 1 = 2 回目だけ（1 回目は [onClick] で届いている）、2 = 2 回とも。
+     *         ダブルタップでなければ 0
+     */
+    fun onScale(x: Float, y: Float, factor: Float, nowMs: Long): Int {
         // 2 本指の拡大・縮小は少しずつ届く（倍率は 1 に近い）。位置が分からないときは負の値
-        if (factor < DOUBLE_TAP_MIN || factor > DOUBLE_TAP_MAX || x < 0f || y < 0f) return false
-        val again = lastAt != NEVER && nowMs - lastAt < DOUBLE_TAP_MS && hypot(x - lastX, y - lastY) < near
-        onClick(x, y, nowMs)
-        return !again
+        if (factor < DOUBLE_TAP_MIN || factor > DOUBLE_TAP_MAX || x < 0f || y < 0f) return 0
+        return if (onClick(x, y, nowMs)) 1 else 2
     }
 
-    private companion object {
-        const val NEVER = Long.MIN_VALUE
-        const val DOUBLE_TAP_MIN = 1.9f
-        const val DOUBLE_TAP_MAX = 2.1f
-        const val DOUBLE_TAP_MS = 600L
+    companion object {
+        /** これより短い間に同じ所を押したら「すばやく続けた」とみなす（Android のダブルタップは 0.3 秒まで。届く遅れの分を足す） */
+        const val REPEAT_MS = 450L
+        private const val NEVER = Long.MIN_VALUE
+        private const val DOUBLE_TAP_MIN = 1.9f
+        private const val DOUBLE_TAP_MAX = 2.1f
     }
 }

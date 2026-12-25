@@ -122,22 +122,25 @@ class CarTouchTest {
     }
 
     @Test
-    fun doubleTap_countsAsOneTap() {
-        val f = TapFilter(d)
-        // ダブルタップだけが届く車（1 回目のタップは知らせない）
-        assertTrue(f.onScale(480f, 420f, 2f, 1000))
-        // タップも届く車: 同じ所の直後の「拡大」は、同じ操作とみなして二重に押さない
-        f.onClick(480f, 420f, 5000)
-        assertFalse(f.onScale(482f, 421f, 2f, 5200))
-        // 離れた所・時間がたってからなら別の操作
-        f.onClick(480f, 420f, 9000)
-        assertTrue(f.onScale(660f, 420f, 2f, 9200))
-        f.onClick(480f, 420f, 20_000)
-        assertTrue(f.onScale(480f, 420f, 2f, 21_000))
+    fun quickTaps_countTheSameHoweverTheyArrive() {
+        // すばやく 2 回押した: どの届き方でも「1 回目・2 回目」と数える
+        val scaleOnly = TapFilter(d)
+        assertEquals("拡大だけが届く車（1 回目を知らせない）", 2, scaleOnly.onScale(480f, 420f, 2f, 1000))
+        val clickThenScale = TapFilter(d)
+        assertFalse("1 回目", clickThenScale.onClick(480f, 420f, 1000))
+        assertEquals("1 回目のタップも届く車", 1, clickThenScale.onScale(482f, 421f, 2f, 1200))
+        val clicks = TapFilter(d)
+        assertFalse("1 回目", clicks.onClick(480f, 420f, 1000))
+        assertTrue("2 回とも、ふつうのタップで届く車", clicks.onClick(478f, 423f, 1200))
+        assertTrue("3 回目も続き", clicks.onClick(481f, 420f, 1450))
+        // 離れた所・時間がたってからなら、別の操作の 1 回目
+        assertFalse(clicks.onClick(660f, 420f, 1600))
+        assertFalse(clicks.onClick(660f, 420f, 1600 + TapFilter.REPEAT_MS))
+        assertEquals(2, clicks.onScale(480f, 420f, 2f, 9000))
         // 2 本指の拡大・縮小（少しずつ）・位置の分からないもの（拡大のボタン・ダイヤル）は、タップではない
-        assertFalse(f.onScale(480f, 420f, 1.04f, 30_000))
-        assertFalse(f.onScale(480f, 420f, 0.5f, 31_000))
-        assertFalse(f.onScale(-1f, -1f, 2f, 32_000))
+        assertEquals(0, clicks.onScale(480f, 420f, 1.04f, 30_000))
+        assertEquals(0, clicks.onScale(480f, 420f, 0.5f, 31_000))
+        assertEquals(0, clicks.onScale(-1f, -1f, 2f, 32_000))
     }
 
     @Test

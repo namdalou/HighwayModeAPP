@@ -172,6 +172,9 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         private const val STRIP_TEXT_DP = 170f
         private const val STRIP_LONG_TEXT_DP = 242f
         private const val STRIP_ICON_DP = 72f
+        /** [repeatable] の値（ページ送りは PanelRenderer.BUTTON_PAGE_*） */
+        private const val REPEAT_NONE = -1
+        private const val REPEAT_SKIP = 100
         /** 車の画面を出してから、メニューの見本の絵を作り始めるまで（起動直後の描画と重ならないように） */
         private const val PREWARM_DELAY_MS = 8000L
 
@@ -295,6 +298,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     /** 画面に触れると Android Auto は右上のボタンを出し直す。出し直したのに、どの操作も届かなかった回数（＝届いていないタッチ） */
     @Volatile private var silentTouches = 0
     private var gestureAt = 0L
+    /** 最後に押した物が、押した分だけ効くもの（ページ送りのボタンの番号・曲送り REPEAT_SKIP）ならその番号。ほかは REPEAT_NONE */
+    private var repeatable = REPEAT_NONE
     private var templateAt = 0L
     @Volatile private var snap: HighwaySnapshot? = EngineHost.latest
     @Volatile private var lastFrame: DualFrame? = null
@@ -876,30 +881,37 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
         zoomCount++
         noteGesture()
-        // ダブルタップは「2 倍に拡大」として届く。続けて押したボタンも効くように、タップとして扱う（v2.28）
-        if (tapFilter.onScale(focusX, focusY, scaleFactor, SystemClock.uptimeMillis())) tap(focusX, focusY)
+        // ダブルタップは「2 倍に拡大」として届く。続けて押したボタンも効くように、タップとして数える（v2.28）
+        val taps = tapFilter.onScale(focusX, focusY, scaleFactor, SystemClock.uptimeMillis())
+        if (taps == 2) tap(focusX, focusY, again = false)
+        if (taps > 0) tap(focusX, focusY, again = true)
     }
 
     override fun onClick(x: Float, y: Float) {
         tapCount++
         noteGesture()
-        tapFilter.onClick(x, y, SystemClock.uptimeMillis())
-        tap(x, y)
+        tap(x, y, tapFilter.onClick(x, y, SystemClock.uptimeMillis()))
     }
 
-    private fun tap(x: Float, y: Float) {
+    /** @param again すばやく続けて同じ所を押した 2 回目以降 */
+    private fun tap(x: Float, y: Float, again: Boolean) {
         // 押したときの処理で例外が出ると、アプリごと落とされる（CarTemplates の決まり 5）
         try {
             lastTap = "${x.toInt()},${y.toInt()}"
             noteTouch()
-            handleClick(x, y)
+            handleClick(x, y, again)
         } catch (e: Exception) {
             Log.w(TAG, "click failed: ${e.message}")
             CrashLog.note("車の画面: タップの処理", e)
         }
     }
 
-    private fun handleClick(tapX: Float, tapY: Float) {
+    /**
+     * 押した場所の操作。すばやく続けて押した 2 回目以降（[again]）は、押した分だけ効くもの（ページ送り・曲送り）で、
+     * 1 回目と同じ物に当たったときだけ使う。画面の切替は 1 回目で並びが変わるので、2 回目が別のボタンに当たることがあり、
+     * メニューは二重に開くため
+     */
+    private fun handleClick(tapX: Float, tapY: Float, again: Boolean) {
         CarRuntime.ensure(carContext)
         val f = lastFrame ?: return
         // 画面の端の余白を触ったときは、すぐ内側を触ったことにする（v2.28）
@@ -909,12 +921,14 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         if (b != null && b.contains(x, y)) {
             val target = bar.hitAt(x, y)
             lastTap += " → 下のバー（${target ?: "ボタンの外"}）"
+            if (again) return
+            repeatable = REPEAT_NONE
             when (target) {
                 ModeBarRenderer.Target.MUSIC -> DualMode.select(DualLayout.MUSIC)
                 ModeBarRenderer.Target.SPLIT, ModeBarRenderer.Target.OPEN_SPLIT -> DualMode.select(DualLayout.SPLIT)
                 ModeBarRenderer.Target.HIGHWAY -> DualMode.select(DualLayout.HIGHWAY)
                 ModeBarRenderer.Target.PLAY_PAUSE -> NowPlaying.playPause()
-                ModeBarRenderer.Target.MENU -> screenManager.push(CarMenuScreen(carContext))
+                ModeBarRenderer.Target.MENU -> open { CarMenuScreen(carContext) }
                 else -> {}
             }
             requestFrame()
@@ -923,6 +937,9 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         val m = f.music
         if (m != null && m.contains(x, y)) {
             lastTap += " → 音楽"
+            val skip = music.isSkipAt(x, y)
+            if (again && !(skip && repeatable == REPEAT_SKIP)) return
+            repeatable = if (skip) REPEAT_SKIP else REPEAT_NONE
             music.onTap(x, y)
             requestFrame()
             return
@@ -933,8 +950,10 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             // ハイウェイモードの画面の部品は、別のスレッドが描き直している最中のことがあるので、鍵を取ってから触る（v2.21）
             val hit = synchronized(panelLock) { panel.hitAt(x, y) } ?: return
             val fac = hit.facility
+            if (again && (fac != null || hit.button != repeatable)) return
+            repeatable = if (fac != null) REPEAT_NONE else hit.button
             if (fac != null) {
-                screenManager.push(FacilityDetailScreen(carContext, fac))
+                open { FacilityDetailScreen(carContext, fac) }
                 return
             }
             // ［︿ この先］［現在地へ］［﹀ 手前へ］: さらに先の施設・渋滞を見る / 戻る
@@ -943,6 +962,11 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 requestFrame()
             }
         }
+    }
+
+    /** メニューなどの画面を開く（この画面が前に出ているときだけ。開く途中でもう一度押しても、二重に開かないように） */
+    private fun open(make: () -> Screen) {
+        if (screenManager.top === this) screenManager.push(make())
     }
 
     /** すぐ描き直す（タップ・画面構成の変更など。決まった時刻は、その後から数え直す） */
