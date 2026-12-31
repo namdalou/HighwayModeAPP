@@ -154,6 +154,7 @@ class AlertManager(context: Context) : TextToSpeech.OnInitListener {
     private fun speak(text: String, id: String) {
         val t = tts ?: return
         if (!ttsReady) return
+        lastSpokeMs = SystemClock.elapsedRealtime()
         requestFocus()
         val params = Bundle()
         params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
@@ -201,6 +202,13 @@ class AlertManager(context: Context) : TextToSpeech.OnInitListener {
 
     companion object {
         private const val TAG = "AlertManager"
+
+        @Volatile
+        private var lastSpokeMs = 0L
+
+        /** このアプリの音声案内を、最近 ms の間に流したか（ナビのアプリの音声案内と見分けるため。v2.29） */
+        fun spokeWithin(ms: Long): Boolean = lastSpokeMs != 0L && SystemClock.elapsedRealtime() - lastSpokeMs < ms
+
         private const val UNAVAILABLE =
             "音声合成（日本語）が使えません。端末の設定 →「テキスト読み上げ」（音声出力）で日本語の音声を入れてください"
     }

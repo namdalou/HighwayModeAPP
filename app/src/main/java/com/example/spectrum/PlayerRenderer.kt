@@ -754,6 +754,7 @@ class PlayerRenderer {
     private var gkAvail = -1f
     private var gkLine = ""
     private var gkDist = ""
+    private var gkSub = ""
     private var gkTwo = false
     private var gkSize = -1f
 
@@ -815,7 +816,13 @@ class PlayerRenderer {
                 // v2.17 まではアプリの名前を大きく出していて、肝心の案内が小さかった）
                 text.typeface = BOLD
                 text.textSize = big
-                gkLine = TextUtils.ellipsize(Guidance.text.orEmpty(), text, avail.coerceAtLeast(10f), TextUtils.TruncateAt.END).toString()
+                // 1 段だけの帯では、小さく添える文も続けて出す（v2.29。2 段なら下の段に出す）
+                val sub = Guidance.sub
+                val line = if (two || sub == null) Guidance.text.orEmpty() else Guidance.text.orEmpty() + "・" + sub
+                gkLine = TextUtils.ellipsize(line, text, avail.coerceAtLeast(10f), TextUtils.TruncateAt.END).toString()
+                text.typeface = Typeface.DEFAULT
+                text.textSize = small
+                gkSub = TextUtils.ellipsize(sub ?: Guidance.source, text, avail.coerceAtLeast(10f), TextUtils.TruncateAt.END).toString()
             } else {
                 text.typeface = BOLD
                 text.textSize = big
@@ -829,7 +836,7 @@ class PlayerRenderer {
         text.textAlign = Paint.Align.LEFT
         text.color = Color.WHITE
         if (gkDist.isEmpty()) {
-            // 距離なし: 案内の文を大きく（2 段なら下にアプリの名前を小さく）
+            // 距離なし: 案内の文を大きく（2 段なら下に、添える文かアプリの名前を小さく）
             text.typeface = BOLD
             text.textSize = big
             if (two) {
@@ -837,7 +844,7 @@ class PlayerRenderer {
                 text.typeface = Typeface.DEFAULT
                 text.textSize = small
                 text.color = Color.rgb(222, 245, 230)
-                c.drawText(Guidance.source, x, r.top + r.height() * 0.84f, text)
+                c.drawText(gkSub, x, r.top + r.height() * 0.84f, text)
             } else {
                 c.drawText(gkLine, x, r.centerY() + big * 0.36f, text)
             }
@@ -873,7 +880,7 @@ class PlayerRenderer {
 
     /**
      * 背の高い案内の帯（2 画面の専用の場所。v2.17）: 距離（大きく）と、案内の文（2 行まで。収まらなければ末尾を省く）。
-     * 距離の読めない案内は、案内の文の頭を大きく、残りを小さく（残りが無ければアプリの名前を小さく。v2.17.1）
+     * 距離の読めない案内は、案内の文の頭を大きく、残りを小さく（残りが無ければ、添える文かアプリの名前を小さく。v2.17.1）
      */
     private fun drawGuidanceTall(c: Canvas, r: RectF, x: Float, avail: Float) {
         val h = r.height()
@@ -886,9 +893,16 @@ class PlayerRenderer {
             val s = Guidance.text.orEmpty().trim()
             val dist = Guidance.distanceM?.let { Guidance.distanceLabel(it) }
             val rest: String
+            val sub = Guidance.sub
             if (dist != null) {
                 gtDist = dist
                 rest = s
+            } else if (sub != null) {
+                // 小さく添える文があるとき（「次の案内を待っています」など。v2.29）: 案内の文は 1 行に収める
+                text.typeface = BOLD
+                text.textSize = big
+                gtDist = TextUtils.ellipsize(s, text, avail.coerceAtLeast(10f), TextUtils.TruncateAt.END).toString()
+                rest = sub
             } else {
                 // 1 行目（大きく）に入るところまで。空白で切れるなら、その位置で切る
                 text.typeface = BOLD
@@ -980,6 +994,12 @@ class PlayerRenderer {
                 p.quadTo(X(0.74f), Y(0.12f), X(0.74f), Y(0.4f))
                 p.lineTo(X(0.74f), Y(0.52f))
                 hx = X(0.74f); hy = Y(0.72f); dx = 0f; dy = 1f
+            }
+            Guidance.ARROW_INFO -> {
+                // 次の案内を待っている: 点を 3 つ（進む向きは示さない。v2.29）
+                shape.style = Paint.Style.FILL
+                for (i in -1..1) c.drawCircle(X(0.5f + 0.27f * i), Y(0.5f), s * 0.085f, shape)
+                return
             }
             Guidance.ARROW_DEST -> {
                 // 目的地: 旗

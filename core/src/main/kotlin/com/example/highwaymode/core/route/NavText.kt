@@ -9,6 +9,7 @@ package com.example.highwaymode.core.route
  * （Android Auto につなぐと出る Google マップの「運転モード」など）。そういう通知は案内として扱わない。
  * 案内とするのは、案内地点までの距離が読めたとき（題名・距離だけの部品・距離で始まる部品）か、
  * 曲がる方向・出口・分岐・○○IC などの言葉があって、案内を始めていないときの言葉（運転モードなど）が無いとき。
+ * 案内中のアプリの新しい案内を、知らない言い回しでも使うかどうかは [NavSession] が決める（v2.29）。
  */
 object NavText {
 
@@ -36,9 +37,25 @@ object NavText {
     private val MANEUVER = listOf(
         "右折", "左折", "右方向", "左方向", "斜め右", "斜め左", "やや右", "やや左", "右へ", "左へ", "右に", "左に", "右側", "左側",
         "直進", "道なり", "uターン", "転回", "出口", "入口", "方面", "分岐", "合流", "料金所", "ランプ", "交差点",
-        "進む", "進みます", "曲が", "降り", "乗り換え", "乗る", "入る", "目的地", "到着", "経由地", "ロータリー", "環状交差点",
+        "進む", "進みます", "進んで", "曲が", "降り", "乗り換え", "乗る", "入る", "に入り", "を出る", "目的地", "到着", "経由地", "ロータリー", "環状交差点",
+        "に向か", "標識に従", "沿って", "を渡", "乗船", "フェリー", "右車線", "左車線", "右レーン", "左レーン",
         "turnleft", "turnright", "keepleft", "keepright", "slightleft", "slightright", "u-turn", "uturn",
         "exit", "merge", "continue", "headnorth", "headsouth", "headeast", "headwest", "roundabout", "destination", "arrive", "toward"
+    )
+
+    /** 曲がる・進むなど、することを表す言葉（渋滞などのお知らせと見分けるため。空白を除き、小文字にした文で探す） */
+    private val ACTION = listOf(
+        "右折", "左折", "右方向", "左方向", "斜め右", "斜め左", "やや右", "やや左", "右へ", "左へ", "右に", "左に",
+        "直進", "道なり", "uターン", "転回", "進む", "進みます", "進んで", "曲が", "降り", "乗り換え", "に入る", "に入り", "を出る", "を渡",
+        "turnleft", "turnright", "keepleft", "keepright", "slightleft", "slightright", "u-turn", "uturn",
+        "taketheexit", "merge", "continue", "head"
+    )
+
+    /** 案内ではないお知らせの言葉（渋滞・事故・取締り・別のルートの提案など。空白を除き、小文字にした文で探す） */
+    private val ALERT = listOf(
+        "渋滞", "混雑", "事故", "工事", "取締", "取り締", "オービス", "停止車両", "故障車", "落下物", "車線規制", "車線閉鎖", "通行止",
+        "道路閉鎖", "遅延", "分の遅れ", "速いルート", "早いルート", "別のルート", "代替ルート", "ルートの候補",
+        "slowdown", "crash", "speedtrap", "speedcamera", "congestion", "fasterroute", "delay", "construction", "stalled", "laneclosure"
     )
 
     /** 「〇〇IC」「〇〇JCT」など（英字の単語の一部は除く） */
@@ -119,9 +136,29 @@ object NavText {
 
     /** 曲がる方向・出口・分岐などの言葉が入っているか */
     fun hasManeuver(text: String): Boolean {
-        val s = squash(text, lower = true)
+        val s = squash(text, lower = true).replace("お気に入り", "")
         if (MANEUVER.any { s.contains(it) }) return true
         return ROAD_POINT.containsMatchIn(squash(text, lower = false))
+    }
+
+    /** 渋滞・事故・取締りなどのお知らせで、曲がる・進むなどの案内ではない（v2.29。ナビのアプリが案内とは別に出す通知） */
+    fun isAlert(text: String): Boolean {
+        val s = squash(text, lower = true)
+        return ALERT.any { s.contains(it) } && ACTION.none { s.contains(it) }
+    }
+
+    /** 距離だけの文字か（「300 m」「1.2 km 先」） */
+    fun isDistanceOnly(text: String): Boolean = ONLY_DIST.matches(text.trim())
+
+    /**
+     * 案内地点までの距離 [m]: 題名の部品（nav_title・title、v2.23 から入れ子の題名「car:content_title」「wear:page:title」なども）
+     * → 距離だけの部品 → 距離で始まる部品（「300m先 左方向」。Google マップ以外のアプリの書き方）。無ければ null
+     */
+    fun distanceIn(pieces: List<Pair<String, String>>): Double? {
+        for ((name, t) in pieces) if (isTitle(name) && !isEta(t)) distanceOf(t)?.let { return it }
+        for ((_, t) in pieces) if (isDistanceOnly(t)) return distanceOf(t)
+        for ((_, t) in pieces) if (!isEta(t) && START_DIST.containsMatchIn(t)) return distanceOf(t)
+        return null
     }
 
     /**
@@ -130,32 +167,7 @@ object NavText {
      */
     fun parse(pieces: List<Pair<String, String>>): Parsed? {
         if (pieces.isEmpty()) return null
-        // 距離: 題名の部品（nav_title・title、v2.23 から入れ子の題名「car:content_title」「wear:page:title」なども）
-        // → 距離だけの部品 → 距離で始まる部品
-        var dist: Double? = null
-        for ((name, t) in pieces) {
-            if (isTitle(name) && !isEta(t)) {
-                distanceOf(t)?.let { dist = it }
-                if (dist != null) break
-            }
-        }
-        if (dist == null) {
-            for ((_, t) in pieces) {
-                if (ONLY_DIST.matches(t.trim())) {
-                    dist = distanceOf(t)
-                    break
-                }
-            }
-        }
-        // 距離で始まる部品（「300m先 左方向」。Google マップ以外のアプリの書き方）
-        if (dist == null) {
-            for ((_, t) in pieces) {
-                if (!isEta(t) && START_DIST.containsMatchIn(t)) {
-                    dist = distanceOf(t)
-                    break
-                }
-            }
-        }
+        val dist = distanceIn(pieces)
         val words = ArrayList<String>()
         for ((_, t) in pieces) {
             val tt = t.trim()

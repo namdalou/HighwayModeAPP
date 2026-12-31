@@ -20,6 +20,7 @@ import com.example.highwaymode.engine.DemoPreset
 import com.example.highwaymode.engine.EngineHost
 import com.example.highwaymode.nav.NavNotifications
 import com.example.spectrum.DiagnosticsActivity
+import com.example.spectrum.NowPlaying
 import java.security.MessageDigest
 
 /**
@@ -183,7 +184,7 @@ class DevSettingsActivity : Activity() {
         val navRow = ui.actionRow(gm, "最後に受け取ったナビの通知", "アプリの名前・案内として扱ったか・通知の文字（部品の名前つき）・読み取った距離と案内・照合の結果") {
             showNavDebug()
         }
-        ui.actionRow(gm, "最近受け取ったナビの通知（30 件）", "ナビのアプリ・Android Auto の通知と消えた通知を新しい順に（実行中か・種類・判定・文字。同じ内容はまとめる）と、案内を出し続けた・消した理由。Android Auto の画面で案内しているときに出ない場合は、案内中にここをコピーしてください") {
+        ui.actionRow(gm, "最近受け取ったナビの通知（30 件）", "ナビのアプリ・Android Auto の通知と消えた通知を新しい順に（実行中か・種類・判定・文字。同じ内容はまとめる）と、案内を出し続けた・消した理由。Android Auto の画面で案内しているときに出ない・変わらない場合は、案内中にここをコピーしてください") {
             val msg = NavNotifications.recentReport()
             AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
                 .setTitle("最近受け取ったナビの通知")
@@ -432,6 +433,11 @@ class DevSettingsActivity : Activity() {
             append('\n')
             if (NavNotifications.etaWallMs > 0L) append("到着予定: ").append(Formats.clock(NavNotifications.etaWallMs)).append('\n')
             append("案内: ").append(NavNotifications.lastText ?: "—").append('\n')
+            // 案内が進んだのに通知が届いているか（v2.29）
+            append("車につないでから: 届いた案内 ").append(NavNotifications.updateCount).append(" 回・ナビの音声案内 ").append(NavNotifications.promptCount)
+                .append(" 回・案内が進んだのに届かなかった ").append(NavNotifications.missedCount).append(" 回")
+            append(if (NavNotifications.trusted) "\n" else "（次の案内は、届くまで「待っています」と出す）\n")
+            append("通知の受け取り: ").append(if (NowPlaying.listenerConnected) "つながっている" else "切れている（つなぎ直しを頼んでいる）").append('\n')
             append("矢印の画像: ").append(if (NavNotifications.lastIconOk) "読み取れた" else "読み取れず（案内の文から矢印を描く）").append("\n\n")
             append("照合: ").append(
                 when {

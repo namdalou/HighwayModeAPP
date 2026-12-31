@@ -175,6 +175,8 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
                 "（JCT で乗り換え先の路線へ、降りる IC より先は出しません）。" +
                 "案内をしているときだけ出します（ナビを始めていないときの通知では出しません）。" +
                 "Google マップのほか、次の案内（距離・曲がる方向）を通知に出すアプリ（Yahoo!カーナビ・moviLink・カーナビタイム・COCCHi など）に対応します。" +
+                "案内の更新がいちばん確実に届くのは、スマホの Google マップでナビを始めて、車の画面ではこのアプリだけを開く使い方です" +
+                "（車の画面で Google マップを開くと、このアプリに替えたあとの案内が届かないことがあります。そのときは「次の案内を待っています」と出ます）。" +
                 "通知へのアクセス（曲名と同じ許可）を使います。読み取った内容は端末の中だけで使い、保存・送信しません。"
         )
         ui.switchRow(nv, "音楽の画面にナビの案内を出す", "スペアナの上に、次に曲がる方向・距離・案内の文を出します（一般道でも）。押すとナビのアプリを開きます", prefs.navBanner) {
@@ -194,6 +196,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
                 !isListenerEnabled() -> "通知へのアクセスを許可すると使えます（下の「権限」）"
                 st != null && st.exitName != null -> "${st.exitName} で降ります（${st.source}）"
                 st != null && st.transferText != null -> "乗り換え: ${st.transferText}（${st.source}）"
+                NavNotifications.active && !NavNotifications.trusted && NavNotifications.following -> "次の案内を待っています（ナビのアプリから新しい案内が届いていません）"
                 NavNotifications.active -> "ナビの案内を受け取っています: ${NavNotifications.lastText?.take(40) ?: ""}"
                 else -> "Google マップなどでナビを始めると使えます"
             }

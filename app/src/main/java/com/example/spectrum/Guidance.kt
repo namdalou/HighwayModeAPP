@@ -19,6 +19,8 @@ object Guidance {
     const val ARROW_SLIGHT_RIGHT = 5
     const val ARROW_UTURN = 6
     const val ARROW_DEST = 7
+    /** 曲がる方向が分からない（次の案内が届いていない。v2.29） */
+    const val ARROW_INFO = 8
 
     /** 案内が更新されないまま、この時間が過ぎたら出さない（ナビアプリが止まったときなど） */
     private const val STALE_MS = 10L * 60L * 1000L
@@ -28,6 +30,10 @@ object Guidance {
 
     /** 案内の文（例「〇〇交差点を右折」） */
     @Volatile var text: String? = null
+        private set
+
+    /** 案内の文に小さく添える文（距離の無いときだけ出す。無ければ null。v2.29） */
+    @Volatile var sub: String? = null
         private set
 
     /** 案内地点までの距離 [m]（分からなければ null） */
@@ -56,12 +62,19 @@ object Guidance {
     val active: Boolean
         get() = enabled && !text.isNullOrBlank() && SystemClock.elapsedRealtime() - updatedAt < STALE_MS
 
-    fun set(text: String, distanceM: Double?, icon: Bitmap?, source: String) {
-        val changed = text != this.text || distanceM != this.distanceM || icon !== this.icon || source != this.source
+    /**
+     * @param arrow 矢印の種類（null なら案内の文から推定する）
+     * @param sub 案内の文に小さく添える文（距離の無いときだけ出す。無ければアプリの名前を出す）
+     */
+    fun set(text: String, distanceM: Double?, icon: Bitmap?, source: String, arrow: Int? = null, sub: String? = null) {
+        val a = arrow ?: arrowFor(text)
+        val changed = text != this.text || distanceM != this.distanceM || icon !== this.icon || source != this.source ||
+            a != this.arrow || sub != this.sub
         this.text = text
+        this.sub = sub
         this.distanceM = distanceM
         this.icon = icon
-        this.arrow = arrowFor(text)
+        this.arrow = a
         this.source = source
         updatedAt = SystemClock.elapsedRealtime()
         if (changed) version++
@@ -70,6 +83,7 @@ object Guidance {
     fun clear() {
         if (text == null && icon == null) return
         text = null
+        sub = null
         distanceM = null
         icon = null
         arrow = ARROW_NONE

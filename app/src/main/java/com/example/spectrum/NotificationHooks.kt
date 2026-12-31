@@ -14,4 +14,8 @@ object NotificationHooks {
 
     @Volatile
     var onRemoved: ((StatusBarNotification) -> Unit)? = null
+
+    /** 通知の受け取りがつながった（true）・切れた（false）。v2.29 */
+    @Volatile
+    var onConnection: ((Boolean) -> Unit)? = null
 }

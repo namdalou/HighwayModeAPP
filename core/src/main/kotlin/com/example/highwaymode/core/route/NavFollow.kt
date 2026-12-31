@@ -17,11 +17,17 @@ import com.example.highwaymode.core.facility.FacilityType
  *  - それ以外（一般道など）: 「道なりに進む」（到着予定時刻が分かれば「・20:56 着」をつける）
  *
  * ナビのアプリが次の案内の通知を出せば、それに替わる（[com.example.highwaymode.core.route.NavText] で読む）。
+ *
+ * v2.29 から（利用者の報告: 「○○km 直進」「○○:○○ 着」を出している間に Google マップの案内が進んでも変わらない）:
+ * 案内が進んだのに通知が届いていないと分かったとき（[NavSession.trusted] が false）は、「道なり」とは言わない。
+ *  - 高速道路: 「この先 ○○IC」と道のり（地図データからの事実だけ）
+ *  - それ以外: 「次の案内を待っています」と、小さく「20:56 着・Google マップを開くと更新」
+ *    （Google マップは、車の画面を切り替えたときに、いまの案内を通知で出す。利用者の実機で確認）
  */
 object NavFollow {
 
-    /** 帯に出す文と距離 [m]（距離が分からなければ null）。pointId は目安にした施設（確認用） */
-    class Banner(val text: String, val distanceM: Double?, val pointId: String?)
+    /** 帯に出す文と距離 [m]（距離が分からなければ null）。pointId は目安にした施設（確認用）、sub は小さく添える文 */
+    class Banner(val text: String, val distanceM: Double?, val pointId: String?, val sub: String? = null)
 
     /** すぐ目の前の施設（通過中）は飛ばして、その次にする [m] */
     const val SKIP_NEAR_M = 100.0
@@ -32,17 +38,26 @@ object NavFollow {
     /** 一般道などで出す文 */
     const val FOLLOW_TEXT = "道なりに進む"
 
+    /** 案内が進んだのに、次の案内が届いていないときに出す文 */
+    const val WAIT_TEXT = "次の案内を待っています"
+
     /**
      * 次の案内が来るまでの帯。
      * @param s エンジンの最新の状態（古いとき・動いていないときは null）
      * @param etaText 到着予定時刻の表示（「20:56 着」。分からなければ null）
+     * @param trusted 案内が進めば通知が届く、とみなしてよいか（false なら「道なり」とは言わない。v2.29）
+     * @param app ナビのアプリの名前
      */
-    fun banner(s: HighwaySnapshot?, etaText: String?): Banner {
+    fun banner(s: HighwaySnapshot?, etaText: String?, trusted: Boolean = true, app: String = ""): Banner {
         if (s != null && s.status == EngineStatus.ON_HIGHWAY) {
             val p = nextPoint(s.facilities)
-            if (p != null) return Banner("${p.displayName} まで道なり", p.distanceM, p.id)
+            if (p != null) return Banner(if (trusted) "${p.displayName} まで道なり" else "この先 ${p.displayName}", p.distanceM, p.id)
         }
-        return Banner(if (etaText.isNullOrBlank()) FOLLOW_TEXT else "$FOLLOW_TEXT・$etaText", null, null)
+        val eta = etaText?.takeIf { it.isNotBlank() }
+        if (!trusted) {
+            return Banner(WAIT_TEXT, null, null, listOfNotNull(eta, "${app.ifBlank { "ナビのアプリ" }}を開くと更新").joinToString("・"))
+        }
+        return Banner(if (eta == null) FOLLOW_TEXT else "$FOLLOW_TEXT・$eta", null, null)
     }
 
     /**

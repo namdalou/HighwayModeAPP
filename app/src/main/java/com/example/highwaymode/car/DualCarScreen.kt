@@ -49,6 +49,7 @@ import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.dual.DualMode
 import com.example.highwaymode.dual.ModeBarRenderer
 import com.example.highwaymode.engine.EngineHost
+import com.example.highwaymode.nav.NavNotifications
 import com.example.highwaymode.ui.PanelRenderer
 import com.example.spectrum.MediaTracker
 import com.example.spectrum.NowPlaying
@@ -499,6 +500,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 stripTouched()
                 EngineHost.addListener(snapshotListener)
                 EngineHost.latest?.let { snap = it }
+                // ほかのアプリ（Google マップなど）からこの画面に替わった: ナビのアプリは、このとき、いまの案内を通知で出す（v2.29）
+                NavNotifications.onCarScreenShown(carContext)
             }
 
             override fun onResume(owner: LifecycleOwner) {

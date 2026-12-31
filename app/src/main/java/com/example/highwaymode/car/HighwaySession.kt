@@ -1,14 +1,12 @@
 package com.example.highwaymode.car
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.service.notification.NotificationListenerService
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -19,6 +17,7 @@ import com.example.highwaymode.CarAutoStop
 import com.example.highwaymode.TrackingService
 import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.engine.EngineHost
+import com.example.highwaymode.nav.NavNotifications
 import com.example.spectrum.MediaListenerService
 import com.example.spectrum.MediaTracker
 import com.example.spectrum.NowPlaying
@@ -102,6 +101,7 @@ class HighwaySession : Session() {
         // 止まっていれば起動（スマホで開いて既に動いているなら、そのまま使う）
         CarRuntime.ensure(ctx)
         CarRuntime.reconnectMedia(ctx)
+        NavNotifications.onCarConnected()
         val main = DualCarScreen(ctx) { startVehicleInput() }
         val missing = PERMISSIONS.filter { ctx.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         return if (missing.contains(Manifest.permission.ACCESS_FINE_LOCATION) || missing.isNotEmpty() && !askedOnce) {
@@ -159,13 +159,7 @@ object CarRuntime {
         NowPlaying.init(ctx)
         val enabled = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")
             ?.contains(ctx.packageName) == true
-        if (enabled && !NowPlaying.listenerConnected) {
-            try {
-                NotificationListenerService.requestRebind(ComponentName(ctx, MediaListenerService::class.java))
-            } catch (e: Exception) {
-                // 次の機会に再試行
-            }
-        }
+        if (enabled && !NowPlaying.listenerConnected) MediaListenerService.requestRebind(ctx)
         MediaTracker.start(ctx)
     }
 }

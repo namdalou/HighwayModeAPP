@@ -65,6 +65,11 @@ class NavFollowTest {
         assertEquals("道なりに進む・20:56 着", b.text)
         assertNull(b.distanceM)
         assertEquals("道なりに進む", NavFollow.banner(null, null).text)
+        // 案内が進んだのに通知が届いていないと分かっているとき（v2.29）: 道なりとは言わない
+        val w = NavFollow.banner(null, "20:56 着", trusted = false, app = "Google マップ")
+        assertEquals("次の案内を待っています", w.text)
+        assertEquals("20:56 着・Google マップを開くと更新", w.sub)
+        assertEquals("Google マップを開くと更新", NavFollow.banner(null, null, trusted = false, app = "Google マップ").sub)
     }
 
     private class Sink(val e: HighwayEngine) : SimSink {
@@ -90,6 +95,7 @@ class NavFollowTest {
         e.setGraph(graph)
         val sink = Sink(e)
         var before: NavFollow.Banner? = null
+        var beforeSnap: com.example.highwaymode.core.engine.HighwaySnapshot? = null
         var beforeS = 0.0
         var after: NavFollow.Banner? = null
         var afterS = 0.0
@@ -98,6 +104,7 @@ class NavFollowTest {
             if (snap.status != EngineStatus.ON_HIGHWAY) continue
             if (before == null && sim.s > 5_000.0) {
                 before = NavFollow.banner(snap, "20:56 着")
+                beforeSnap = snap
                 beforeS = sim.s
             }
             if (sim.s > 13_000.0) {
@@ -111,6 +118,8 @@ class NavFollowTest {
         println("道なりの帯: ${before!!.text} ${before.distanceM}m（${beforeS.toInt()}m 地点）→ ${after!!.text} ${after.distanceM}m（${afterS.toInt()}m 地点）")
         assertEquals("テスト北IC まで道なり", before.text)
         assertTrue("北IC までの道のり", abs(before.distanceM!! - (10_000.0 - beforeS)) < 600.0)
+        // 案内が届いていないと分かっているときは、地図からの事実だけ
+        assertEquals("この先 テスト北IC", NavFollow.banner(beforeSnap, "20:56 着", trusted = false, app = "Google マップ").text)
         // 北IC を過ぎたら、SA は飛ばして 30km の JCT
         assertEquals("中央JCT まで道なり", after.text)
         assertTrue("JCT までの道のり", abs(after.distanceM!! - (30_000.0 - afterS)) < 800.0)
