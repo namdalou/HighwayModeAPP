@@ -36,7 +36,9 @@ import kotlin.concurrent.thread
  */
 class SpectrumPreviewView(context: Context) : View(context) {
 
-    private val painter = SpectrumPainter(SpectrumEngine.BANDS)
+    // 見本も、スマホの画面のテーマで描く（v2.29。設定画面はテーマが変わると作り直されるので、作るときに決めればよい）
+    private val light = AppTheme.light
+    private val painter = SpectrumPainter(SpectrumEngine.BANDS).also { it.light = light }
     private val bottoms = IntArray(SpectrumEngine.BANDS)
     private val tops = IntArray(SpectrumEngine.BANDS)
     private val rect = RectF()
@@ -100,7 +102,7 @@ class SpectrumPreviewView(context: Context) : View(context) {
         // 背景も音楽の画面と同じ色に（カーオーディオ系は紫がかった暗い灰色）
         if (shownVisual != SpectrumStyle.visual) {
             shownVisual = SpectrumStyle.visual
-            SpectrumPainter.screenBackground(shownVisual, bgColors)
+            SpectrumPainter.screenBackground(shownVisual, bgColors, light)
             bg.colors = intArrayOf(bgColors[0], bgColors[1])
         }
         val dt = if (last == 0L) 1f / 30f else ((now - last) / 1000f).coerceIn(0f, 0.1f)
@@ -153,7 +155,7 @@ object SpectrumPickers {
                 isFocusable = true
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(10f).toFloat()
-                    setColor(if (v == SpectrumStyle.visual) 0xFF1C2C3A.toInt() else Color.TRANSPARENT)
+                    setColor(if (v == SpectrumStyle.visual) AppTheme.colors.picked else Color.TRANSPARENT)
                     if (v == SpectrumStyle.visual) setStroke(a.dp(1.5f), SettingsUi.C_ACCENT)
                 }
             }
@@ -202,13 +204,14 @@ object SpectrumPickers {
         val bmp = Bitmap.createBitmap((wDp * d).toInt().coerceAtLeast(1), (hDp * d).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val cols = IntArray(2)
-        SpectrumPainter.screenBackground(visual, cols)
+        SpectrumPainter.screenBackground(visual, cols, AppTheme.light)
         val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(cols[0], cols[1])).apply {
             cornerRadius = 8 * d
             setBounds(0, 0, bmp.width, bmp.height)
         }
         bg.draw(c)
         val p = SpectrumPainter(SpectrumEngine.BANDS)
+        p.light = AppTheme.light
         p.setColors(bottoms, tops)
         c.scale(d, d)
         p.drawDemo(c, RectF(5f, 5f, wDp - 5f, hDp - 4f), visual, d, 1.35f, 0f, still = true)
@@ -327,7 +330,7 @@ object SpectrumPickers {
             }
         }
         g.cornerRadius = ctx.dp(10f).toFloat()
-        if (selected) g.setStroke(ctx.dp(3f), Color.WHITE) else g.setStroke(ctx.dp(1f), 0x40FFFFFF)
+        if (selected) g.setStroke(ctx.dp(3f), AppTheme.colors.swatchPicked) else g.setStroke(ctx.dp(1f), AppTheme.colors.swatchEdge)
         return g
     }
 
@@ -345,8 +348,8 @@ object SpectrumPickers {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(SpectrumStyle.colorCode(SpectrumStyle.customColor))
             hint = "#00A0FF"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF7D8590.toInt())
+            setTextColor(AppTheme.colors.input)
+            setHintTextColor(AppTheme.colors.hint)
             textSize = 18f
             gravity = Gravity.CENTER
             isSingleLine = true

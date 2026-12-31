@@ -9,6 +9,7 @@ import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.data.LocalState
 import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.engine.EngineHost
+import com.example.highwaymode.ui.AppTheme
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
@@ -126,7 +127,7 @@ object PlayFeatures {
 
     private fun askRestart(a: Activity, m: AppUpdateManager) {
         if (!safeToAsk(a)) return
-        AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(a, AppTheme.dialogTheme)
             .setTitle("アップデートの準備ができました")
             .setMessage("新しい版をダウンロードしました。アプリを再起動して更新しますか？（数秒で終わります。設定はそのまま残ります）")
             .setPositiveButton("再起動して更新") { _, _ ->

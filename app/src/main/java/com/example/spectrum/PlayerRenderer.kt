@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import com.example.highwaymode.core.color.ColorFlow
+import com.example.highwaymode.core.color.LightTones
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.max
@@ -33,11 +34,11 @@ import kotlin.math.sin
  *  - バーの動きは経過時間で計算する(描く間隔が多少ぶれても、動く速さが変わらない)
  *  - ジャケットの縮小と代表色の計算は別スレッドで行う(曲が変わった瞬間に描画が止まらない)
  *  - 毎フレーム作り直していた背景のグラデーション・時刻の文字などは使い回す
+ *
+ * v2.29: ライトテーマ（[light]）。並び・大きさ・動きは同じで、色だけを替える（[MusicColors]・[LightSheet]・[LightTones]）。
  */
 class PlayerRenderer {
     companion object {
-        private val ICON = Color.rgb(200, 225, 240)
-        private val SUB_TEXT = Color.rgb(215, 230, 240)
         private val BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
 
         /** スペアナのグラデーション（標準の青）: 一番下の色 / 一番上の色。色は設定（SpectrumStyle）で変えられる */
@@ -63,10 +64,7 @@ class PlayerRenderer {
         private const val MARQUEE_HOLD_END_MS = 1500L
         private const val MARQUEE_SPEED = 30f
 
-        /** 再生バー(Android Auto 風の波): 残り部分の色 / 波の高さ / 波の長さ / 流れる速さ(周/秒) */
-        private val TRACK = Color.rgb(95, 105, 125)
-        /** 再生位置のバーを指で動かしている間の、時刻の吹き出しの色 */
-        private val BUBBLE = Color.argb(235, 28, 44, 58)
+        /** 再生バー(Android Auto 風の波): 波の高さ / 波の長さ / 流れる速さ(周/秒) */
         private const val WAVE_AMP = 2.4f
         private const val WAVE_LENGTH = 14f
         private const val WAVE_SPEED = 0.8f
@@ -76,6 +74,8 @@ class PlayerRenderer {
          * ジャケットが白黒など色を取り出せないときはこの色を使う。
          */
         private val DEFAULT_ACCENT = Color.rgb(214, 208, 250)
+        /** 同じく、ライトテーマのとき（v2.29。淡い藤色は白い背景に溶けるので、地の水色に合わせた青） */
+        private val LIGHT_DEFAULT_ACCENT = Color.rgb(64, 132, 230)
         /** アクセント色の明るさ・鮮やかさ(Android Auto の淡いボタン色に合わせる) */
         private const val ACCENT_SATURATION = 0.35f
         private const val ACCENT_VALUE = 0.97f
@@ -478,6 +478,29 @@ class PlayerRenderer {
     /** ジャケット(アルバムアート)がタップされたときの処理 */
     var onArtTap: (() -> Unit)? = null
 
+    // ---- 画面のテーマ（v2.29）----
+
+    /** いまのテーマの色 */
+    private var col = MusicColors.DARK
+
+    /**
+     * ライトテーマ（白を基調に、ピンクと水色）で描く。ダーク（これまでの色）とは色だけが違う。描くスレッドで変えること。
+     * ライトテーマでは背景を塗らないので、持ち主が先に画面全体のシート（[LightSheet]）を塗っておくこと
+     * （音楽・ハイウェイ・下のバーのどれも同じ 1 枚の上に描くので、画面を分けても地の色が途中で切れない）
+     */
+    var light = false
+        set(v) {
+            if (field == v) return
+            field = v
+            col = if (v) MusicColors.LIGHT else MusicColors.DARK
+            painter.light = v
+            // 覚えておいたグラデーション・色を作り直す。ボタンの色は、なめらかに変えずにすぐ替える
+            shadeTop = Float.NaN
+            artAccentValid = false
+            lightAccentFor = 0
+            accentJump = true
+        }
+
     /** カーナビの案内の帯がタップされたときの処理（スマホではナビのアプリを開く。車の画面では何もしない） */
     var onGuideTap: (() -> Unit)? = null
 
@@ -558,6 +581,11 @@ class PlayerRenderer {
     private var accB = Color.blue(DEFAULT_ACCENT).toFloat()
     private var accent = DEFAULT_ACCENT
     private var accentDark = darkOf(DEFAULT_ACCENT)
+    /** テーマが変わった直後: アクセント色を、なめらかに変えずにすぐ替える */
+    private var accentJump = false
+    /** ライトテーマのアクセント色と、その元の色（元の色が変わったときだけ作り直す） */
+    private var lightAccent = LIGHT_DEFAULT_ACCENT
+    private var lightAccentFor = 0
 
     /** 表示用に縮小したジャケット(別スレッドで作る)と、その元の画像 */
     @Volatile private var artShown: Bitmap? = null
@@ -610,16 +638,19 @@ class PlayerRenderer {
                 artAccentValid = true
                 // スペアナのバーと同じ作り方（ジャケットの色が無いときは、バーと同じ標準の青）
                 if (art != 0) SpectrumStyle.gradientFor(art, accentPair) else SpectrumStyle.fixedColors(SpectrumStyle.THEME_BLUE, accentPair)
-                artAccent = accentPair[1]
+                // 白い背景では、バーの上の色は元の下の濃い色から作る（[LightTones]）
+                artAccent = accentPair[if (light) 0 else 1]
             }
-            artAccent
+            if (light) onLight(artAccent) else artAccent
         } else if (SpectrumStyle.theme == SpectrumStyle.THEME_GRADIENT) {
             // 「グラデーション」: スペアナの真ん中の帯の上の色（いっしょにゆっくり変わる。v2.26）
-            ColorFlow.tops[ColorFlow.step(ColorFlow.tickAt(nowMs), n / 2, n)]
+            val k = ColorFlow.step(ColorFlow.tickAt(nowMs), n / 2, n)
+            if (light) onLight(ColorFlow.lightTops[k]) else ColorFlow.tops[k]
         } else {
-            accentReady
+            if (light) onLight(accentReady) else accentReady
         }
-        val k = 1f - (1f - ACCENT_FADE).pow(dtFrames)
+        val k = if (accentJump) 1f else 1f - (1f - ACCENT_FADE).pow(dtFrames)
+        accentJump = false
         accR += (Color.red(accentTarget) - accR) * k
         accG += (Color.green(accentTarget) - accG) * k
         accB += (Color.blue(accentTarget) - accB) * k
@@ -628,6 +659,15 @@ class PlayerRenderer {
             accent = c
             accentDark = darkOf(c, hsvTmp)
         }
+    }
+
+    /** ライトテーマのアクセント色（白い背景ではっきり見え、上に白い絵を描ける濃さ） */
+    private fun onLight(c: Int): Int {
+        if (c != lightAccentFor) {
+            lightAccentFor = c
+            lightAccent = if (c == DEFAULT_ACCENT) LIGHT_DEFAULT_ACCENT else LightTones.accent(c)
+        }
+        return lightAccent
     }
 
     private fun Float.roundToIntSafe(): Int = (this + 0.5f).toInt().coerceIn(0, 255)
@@ -673,22 +713,24 @@ class PlayerRenderer {
             return false
         }
 
-    fun draw(c: Canvas, left: Int, top: Int, w: Int, h: Int) {
-        val l = left.toFloat()
-        val t = top.toFloat()
-        // 背景（v2.8 から、どの表示の種類も同じ）
-        val style = SpectrumStyle.visual
+    /** ダークテーマの背景（v2.8 から、どの表示の種類も同じ） */
+    private fun drawBackground(c: Canvas, l: Float, t: Float, w: Int, h: Int, style: Int) {
         if (t != bgTop || l != bgLeft || h != bgHeight || style != bgStyle) {
             bgTop = t
             bgLeft = l
             bgHeight = h
             bgStyle = style
             SpectrumPainter.screenBackground(style, bgColors)
-            bg.shader = LinearGradient(
-                l, t, l, t + h, bgColors[0], bgColors[1], Shader.TileMode.CLAMP
-            )
+            bg.shader = LinearGradient(l, t, l, t + h, bgColors[0], bgColors[1], Shader.TileMode.CLAMP)
         }
         c.drawRect(l, t, l + w, t + h, bg)
+    }
+
+    fun draw(c: Canvas, left: Int, top: Int, w: Int, h: Int) {
+        val l = left.toFloat()
+        val t = top.toFloat()
+        val style = SpectrumStyle.visual
+        if (!light) drawBackground(c, l, t, w, h, style)
         // 前のフレームからの経過(60fps のときを 1 とする)。描く間隔がぶれても動きの速さを保つ
         val nowMs = SystemClock.uptimeMillis()
         val dtFrames = if (lastFrameMs == 0L) 1f else ((nowMs - lastFrameMs) / (1000f / 60f)).coerceIn(0f, 6f)
@@ -1106,9 +1148,9 @@ class PlayerRenderer {
             c.drawBitmap(bmp, artSrc, dst, bmpPaint)
         } else {
             shape.style = Paint.Style.FILL
-            shape.color = Color.rgb(20, 40, 55)
+            shape.color = col.artBox
             c.drawRect(dst, shape)
-            text.color = Color.rgb(90, 120, 140)
+            text.color = col.artNote
             text.textSize = dst.height() * 0.5f
             text.textAlign = Paint.Align.CENTER
             c.drawText("♪", dst.centerX(), dst.centerY() + dst.height() * 0.18f, text)
@@ -1118,7 +1160,8 @@ class PlayerRenderer {
 
     /**
      * スペアナを重ねる 2 画面（v2.17）: ジャケットのうちスペアナが重なる部分を、下へ行くほど少し暗くする
-     * （明るいジャケットでもバーが見えるように。枠や板は描かない。上は元のジャケットのまま）
+     * （明るいジャケットでもバーが見えるように。枠や板は描かない。上は元のジャケットのまま）。
+     * ライトテーマでは、暗くする代わりに白くする（バーの色が白い背景用なので）
      */
     private fun drawArtShade(c: Canvas) {
         val a = lay.art
@@ -1127,7 +1170,7 @@ class PlayerRenderer {
         if (top != shadeTop || a.bottom != shadeBottom) {
             shadeTop = top
             shadeBottom = a.bottom
-            shadePaint.shader = LinearGradient(0f, top, 0f, a.bottom, Color.argb(0, 0, 0, 0), Color.argb(110, 0, 0, 0), Shader.TileMode.CLAMP)
+            shadePaint.shader = LinearGradient(0f, top, 0f, a.bottom, SpectrumPainter.withAlpha(col.artShade, 0), col.artShade, Shader.TileMode.CLAMP)
         }
         c.drawRect(a.left, top, a.right, a.bottom, shadePaint)
     }
@@ -1211,7 +1254,7 @@ class PlayerRenderer {
             else -> null
         }
         if (msg != null) {
-            text.color = Color.rgb(140, 165, 180)
+            text.color = col.hint
             text.textSize = 11f
             text.textAlign = Paint.Align.CENTER
             c.drawText(msg, r.centerX(), r.centerY(), text)
@@ -1234,7 +1277,7 @@ class PlayerRenderer {
     private fun drawHint(c: Canvas) {
         val msg = if (!NowPlaying.listenerConnected) "通知アクセスを許可すると曲名を表示できます"
                   else "曲情報を取得できません"
-        text.color = Color.rgb(140, 165, 180)
+        text.color = col.hint
         text.textSize = 10f
         text.textAlign = Paint.Align.CENTER
         val cut = TextUtils.ellipsize(msg, text, lay.vw - 16f, TextUtils.TruncateAt.END)
@@ -1249,11 +1292,11 @@ class PlayerRenderer {
             val k = lay.subSize / 13f        // アイコンの大きさを文字に合わせる
 
             // ♪ / ディスク / 人 のアイコン
-            text.color = ICON
+            text.color = col.icon
             text.textSize = lay.titleSize + 1f
             c.drawText("♪", ix, lay.titleY, text)
 
-            shape.color = ICON
+            shape.color = col.icon
             if (lay.albumY >= 0f) {
                 shape.style = Paint.Style.STROKE
                 shape.strokeWidth = 1.6f
@@ -1271,11 +1314,11 @@ class PlayerRenderer {
         }
 
         text.typeface = if (lay.boldTitle) BOLD else null
-        marqueeText(c, 0, NowPlaying.title, lay.titleY, lay.titleSize, Color.WHITE)
+        marqueeText(c, 0, NowPlaying.title, lay.titleY, lay.titleSize, col.title)
         text.typeface = null
         // 案内中の 2 画面などでは、アルバム名・アーティスト名を出さない（位置が負）
-        if (lay.albumY >= 0f) marqueeText(c, 1, NowPlaying.album, lay.albumY, lay.subSize, SUB_TEXT)
-        if (lay.artistY >= 0f) marqueeText(c, 2, NowPlaying.artist, lay.artistY, lay.subSize, SUB_TEXT)
+        if (lay.albumY >= 0f) marqueeText(c, 1, NowPlaying.album, lay.albumY, lay.subSize, col.sub)
+        if (lay.artistY >= 0f) marqueeText(c, 2, NowPlaying.artist, lay.artistY, lay.subSize, col.sub)
     }
 
     /**
@@ -1334,7 +1377,7 @@ class PlayerRenderer {
         val p = lay.play
         shape.color = accent
         c.drawRoundRect(p, p.height() / 2f, p.height() / 2f, shape)
-        shape.color = accentDark
+        shape.color = if (light) Color.WHITE else accentDark
         val pcx = p.centerX(); val pcy = p.centerY()
         val s = p.height() * 0.24f
         if (NowPlaying.isPlaying) {
@@ -1346,7 +1389,7 @@ class PlayerRenderer {
         }
 
         // 前の曲 / 次の曲 (|◀  ▶|)
-        shape.color = Color.WHITE
+        shape.color = col.control
         val q = lay.prev.height() * 0.26f
         var cx = lay.prev.centerX(); var cy = lay.prev.centerY()
         c.drawRect(cx - q, cy - q, cx - q + q * 0.3f, cy + q, shape)
@@ -1379,7 +1422,7 @@ class PlayerRenderer {
             remSec = rs
             remText = if (dur > 0) "-" + fmt(dur - pos) else "-:--:--"
         }
-        text.color = Color.WHITE
+        text.color = col.time
         text.textSize = lay.timeSize
         text.textAlign = Paint.Align.LEFT
         c.drawText(posText, lay.timeMargin, lay.timeY, text)
@@ -1402,7 +1445,7 @@ class PlayerRenderer {
         shape.style = Paint.Style.STROKE
         shape.strokeCap = Paint.Cap.ROUND
         shape.strokeWidth = 2.5f
-        shape.color = TRACK
+        shape.color = col.track
         if (xp + 6f < x1) c.drawLine(xp + 6f, y, x1, y, shape)
         shape.style = Paint.Style.FILL
         c.drawCircle(x1, y, 2f, shape)
@@ -1434,9 +1477,9 @@ class PlayerRenderer {
             val bh = lay.timeSize + 8f
             val bx = (xp - bw / 2f).coerceIn(2f, lay.vw - 2f - bw)
             val by = y - 14f - bh
-            shape.color = BUBBLE
+            shape.color = col.bubble
             c.drawRoundRect(bx, by, bx + bw, by + bh, bh / 2f, bh / 2f, shape)
-            text.color = Color.WHITE
+            text.color = col.bubbleText
             c.drawText(posText, bx + bw / 2f, by + bh / 2f + lay.timeSize * 0.36f, text)
             text.textAlign = Paint.Align.LEFT
         } else {

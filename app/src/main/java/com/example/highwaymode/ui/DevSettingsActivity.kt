@@ -3,7 +3,6 @@ package com.example.highwaymode.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -13,6 +12,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.example.highwaymode.car.AutoDiagnostics
+import com.example.highwaymode.data.AppSettings
 import com.example.highwaymode.data.DataSyncService
 import com.example.highwaymode.data.DataSyncState
 import com.example.highwaymode.data.Prefs
@@ -63,8 +63,8 @@ object DevAccess {
             hint = "パスワード"
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF7D8590.toInt())
+            setTextColor(AppTheme.colors.input)
+            setHintTextColor(AppTheme.colors.hint)
         }
         val box = FrameLayout(a).apply {
             val p = (20 * density).toInt()
@@ -123,6 +123,8 @@ class DevSettingsActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppSettings.apply(this)
+        AppTheme.applyTo(this)
         super.onCreate(savedInstanceState)
         // パスワードを確かめずに開かれた（アプリが裏で終了した後に画面だけ作り直されたなど）
         if (!DevAccess.isUnlocked()) {
@@ -294,7 +296,7 @@ class DevSettingsActivity : Activity() {
             prefs.carFps60
         ) {
             prefs.carFps60 = it
-            com.example.highwaymode.data.AppSettings.changed(this)
+            AppSettings.changed(this)
         }
 
         ui.choiceRow(
@@ -306,7 +308,7 @@ class DevSettingsActivity : Activity() {
         ) {
             prefs.carPan = it
             com.example.highwaymode.data.LocalState(this).clearCarScreens()
-            com.example.highwaymode.data.AppSettings.changed(this)
+            AppSettings.changed(this)
         }
 
         ui.actionRow(aa, "接続が切れたあとの終了（確認用）", "Android Auto の切断後に常駐を止める仕組みが、最後に何をしたか") {

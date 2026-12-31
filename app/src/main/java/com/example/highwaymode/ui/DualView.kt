@@ -29,13 +29,13 @@ class DualView(
 
     private val density = resources.displayMetrics.density
     private var frame: DualFrame? = null
-    private val divider = Paint().apply { color = 0xFF18263A.toInt() }
+    private val divider = Paint().apply { color = DARK_DIVIDER }
 
     var layoutMode: DualLayout = DualLayout.MUSIC
         private set
 
     init {
-        setBackgroundColor(0xFF000000.toInt())
+        setBackgroundColor(DARK_BG)
         setWillNotDraw(false)
         addView(panel)
         addView(bar)
@@ -43,6 +43,21 @@ class DualView(
         bar.layoutMode = layoutMode
         panel.visibility = View.GONE
     }
+
+    /**
+     * ライトテーマで描くか（v2.29）。ライトでは、ここも中の 3 つの View も自分の地を塗らず、
+     * 画面の根もとの背景（[SheetDrawable]。画面全体で 1 枚のシート）を見せる
+     */
+    var light = false
+        set(v) {
+            field = v
+            divider.color = if (v) BarColors.LIGHT.edge else DARK_DIVIDER
+            if (v) background = null else setBackgroundColor(DARK_BG)
+            (music as? com.example.spectrum.PlayerView)?.light = v
+            (panel as? HighwayPanelView)?.light = v
+            bar.light = v
+            invalidate()
+        }
 
     /**
      * 画面構成を変える。animate なら新しく見える側を短くフェードインする（高速道路に入った・出たなどの自動の切替）。
@@ -81,6 +96,10 @@ class DualView(
     private companion object {
         /** 自動の切替のときのフェードの長さ（v2.21 で 240 → 160ms） */
         const val FADE_MS = 160L
+
+        /** ダークテーマの地・区切り線 */
+        const val DARK_BG = 0xFF000000.toInt()
+        const val DARK_DIVIDER = 0xFF18263A.toInt()
     }
 
     fun setSnapshot(s: HighwaySnapshot) {
@@ -157,6 +176,14 @@ class ModeBarView(context: Context) : View(context) {
     var layoutMode: DualLayout = DualLayout.MUSIC
         set(v) {
             field = v
+            invalidate()
+        }
+
+    /** ライトテーマで描くか（v2.29） */
+    var light: Boolean
+        get() = renderer.light
+        set(v) {
+            renderer.light = v
             invalidate()
         }
 

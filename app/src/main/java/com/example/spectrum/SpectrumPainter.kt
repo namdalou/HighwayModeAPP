@@ -15,6 +15,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import com.example.highwaymode.core.color.ColorFlow
+import com.example.highwaymode.core.color.LightTones
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -39,6 +40,8 @@ import kotlin.math.sqrt
  * v2.8 から、どの表示も表示窓（枠・紫の板・ガラスの映り込み）や消えている段を描かず、LED（標準）と同じように
  * 音楽の画面の背景の上にバー（ブロック）だけを描く。
  *
+ * ライトテーマ（v2.29。[light]）では、同じ形・同じ動きのまま、色だけを白い背景用にする（[LightTones]。下は淡く・上は濃く）。
+ *
  * 座標は呼び出し側の座標（PlayerRenderer の仮想座標）。scale は 1 単位あたりの画素数で、模様の画像を画面の画素に合わせるのに使う。
  * 毎フレームの割り当てはしない（模様・グラデーション・目盛り板は、区画・色・種類が変わったときだけ作り直す）。
  */
@@ -46,8 +49,12 @@ class SpectrumPainter(private val n: Int) {
 
     // ================================================================== 色
 
+    /** 受け取った色（暗い背景用） */
     private val bandBottom = IntArray(n) { Color.rgb(0, 90, 200) }
     private val bandTop = IntArray(n) { Color.rgb(40, 190, 245) }
+    /** それを明るい背景用にした色（ライトテーマのときだけ使う） */
+    private val lightBottom = IntArray(n)
+    private val lightTop = IntArray(n)
     /** 色の表（下・上）。ふつうの色は帯ごとの色、「グラデーション」（v2.26）は色の輪の全部の色 */
     private var colBottom = bandBottom
     private var colTop = bandTop
@@ -67,6 +74,42 @@ class SpectrumPainter(private val n: Int) {
     /** 帯 i の色が、色の表の何番目か */
     private fun colorOf(i: Int): Int = if (uniform) 0 else bandColor[i]
 
+    /** ライトテーマ（v2.29）: 白に近い背景の上に描く。受け取る色はどちらのテーマでも同じで、ここで背景に合わせる */
+    var light = false
+        set(v) {
+            if (field == v) return
+            field = v
+            coarse?.light = v
+            carAudio.light = v
+            pickTables()
+            bandsChanged()
+        }
+
+    /** 色の表を、いまの色の設定と背景に合わせる */
+    private fun pickTables() {
+        if (flow) {
+            colBottom = if (light) ColorFlow.lightBottoms else ColorFlow.bottoms
+            colTop = if (light) ColorFlow.lightTops else ColorFlow.tops
+        } else if (light) {
+            // 白い背景では上下を入れ替える: 下は淡く（元の上の明るい色から）、上は濃く（元の下の濃い色から）
+            for (i in 0 until n) {
+                if (i > 0 && bandBottom[i] == bandBottom[i - 1] && bandTop[i] == bandTop[i - 1]) {
+                    lightBottom[i] = lightBottom[i - 1]
+                    lightTop[i] = lightTop[i - 1]
+                } else {
+                    lightBottom[i] = LightTones.soft(bandTop[i])
+                    lightTop[i] = LightTones.deep(bandBottom[i])
+                }
+            }
+            colBottom = lightBottom
+            colTop = lightTop
+        } else {
+            colBottom = bandBottom
+            colTop = bandTop
+        }
+        colorsVersion++
+    }
+
     /** 帯ごとの色（下・上）。前と同じなら何もしない */
     fun setColors(bottoms: IntArray, tops: IntArray) {
         var same = !flow
@@ -80,19 +123,17 @@ class SpectrumPainter(private val n: Int) {
         System.arraycopy(bottoms, 0, bandBottom, 0, n)
         System.arraycopy(tops, 0, bandTop, 0, n)
         flow = false
-        colBottom = bandBottom
-        colTop = bandTop
         for (i in 0 until n) bandColor[i] = i
-        uniform = (1 until n).all { colBottom[it] == colBottom[0] && colTop[it] == colTop[0] }
+        uniform = (1 until n).all { bandBottom[it] == bandBottom[0] && bandTop[it] == bandTop[0] }
         coarse?.let { co ->
             for (j in 0 until COARSE_BANDS) {
                 val i = j * n / COARSE_BANDS
-                cBottom[j] = colBottom[i]
-                cTop[j] = colTop[i]
+                cBottom[j] = bandBottom[i]
+                cTop[j] = bandTop[i]
             }
             co.setColors(cBottom, cTop)
         }
-        colorsVersion++
+        pickTables()
         bandsChanged()
     }
 
@@ -107,9 +148,7 @@ class SpectrumPainter(private val n: Int) {
         if (!flow) {
             flow = true
             uniform = false
-            colBottom = ColorFlow.bottoms
-            colTop = ColorFlow.tops
-            colorsVersion++
+            pickTables()
         }
         flowTick = tick
         for (i in 0 until n) bandColor[i] = ColorFlow.step(tick, i, n)
@@ -119,9 +158,9 @@ class SpectrumPainter(private val n: Int) {
 
     private fun bandsChanged() {
         val mid = colorOf(n / 2)
-        // ピークは上の色を白に寄せた色（どの色でも、バーより少し明るく見える）
-        peakColor = mix(colTop[mid], Color.WHITE, 0.55f)
-        carAudio.setColors(colBottom[mid], colTop[mid], uniform)
+        // ピークは上の色を白に寄せた色（どの色でも、バーより少し明るく見える）。白い背景では反対に、バーより濃い色
+        peakColor = if (light) mix(LightTones.peak(colTop[mid]), LIGHT_INK, 0.2f) else mix(colTop[mid], Color.WHITE, 0.55f)
+        carAudio.setColors(colBottom[mid], colTop[mid], uniform && CarAudioPainter.isStandard(bandBottom[mid], bandTop[mid]))
         bandsVersion++
     }
 
@@ -1331,14 +1370,18 @@ class SpectrumPainter(private val n: Int) {
 
         fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
+        /** 白い背景の上の、いちばん濃い色（紺）。ピークの色に混ぜる */
+        private val LIGHT_INK = Color.rgb(36, 48, 84)
+
         /**
          * 表示の種類ごとの、音楽の画面の背景（上・下）。v2.8 から、どの表示も LED（標準）と同じ背景
-         * （v2.6〜v2.7 のカーオーディオ系の紫がかった灰色は、見にくいのでやめた）
+         * （v2.6〜v2.7 のカーオーディオ系の紫がかった灰色は、見にくいのでやめた）。
+         * @param light ライトテーマ（v2.29）。画面では 1 枚のシート（[LightSheet]）を敷くので、これは見本の絵の地に使う
          */
         @Suppress("UNUSED_PARAMETER")
-        fun screenBackground(style: Int, out: IntArray) {
-            out[0] = Color.rgb(14, 42, 58)
-            out[1] = Color.rgb(4, 12, 20)
+        fun screenBackground(style: Int, out: IntArray, light: Boolean = false) {
+            out[0] = if (light) Color.rgb(253, 240, 249) else Color.rgb(14, 42, 58)
+            out[1] = if (light) Color.rgb(230, 243, 255) else Color.rgb(4, 12, 20)
         }
     }
 }

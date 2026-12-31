@@ -2,7 +2,6 @@ package com.example.highwaymode.ui
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
@@ -31,7 +30,8 @@ import kotlin.concurrent.thread
  */
 object SettingsDialogs {
 
-    private const val THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert
+    /** ダイアログの見た目（いまのテーマ） */
+    private val THEME: Int get() = AppTheme.dialogTheme
 
     private fun Activity.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -40,7 +40,7 @@ object SettingsDialogs {
         setPadding(dp(20), dp(8), dp(20), dp(8))
     }
 
-    private fun Activity.label(text: String, size: Float = 14f, bold: Boolean = false, color: Int = 0xFFD0D6DE.toInt()): TextView =
+    private fun Activity.label(text: String, size: Float = 14f, bold: Boolean = false, color: Int = AppTheme.colors.body): TextView =
         TextView(this).apply {
             this.text = text
             textSize = size
@@ -264,8 +264,8 @@ object SettingsDialogs {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(prefs.manifestUrl)
             hint = "https://github.com/<ユーザー>/<リポジトリ>/releases/download/hwdb-latest/hwdb-manifest.json"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF7D8590.toInt())
+            setTextColor(AppTheme.colors.input)
+            setHintTextColor(AppTheme.colors.hint)
         }
         AlertDialog.Builder(a, THEME)
             .setTitle("地図データの配布元（hwdb-manifest.json の URL）")
@@ -282,7 +282,7 @@ object SettingsDialogs {
         val edit = EditText(a)
         edit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
         edit.setText(prefs.endpoints.joinToString("\n"))
-        edit.setTextColor(Color.WHITE)
+        edit.setTextColor(AppTheme.colors.input)
         AlertDialog.Builder(a, THEME)
             .setTitle("Overpass API（1 行に 1 つ、上から順に使用）")
             .setView(edit)
@@ -439,13 +439,13 @@ object SettingsDialogs {
         val edit = EditText(a).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             hint = "API キーを貼り付け"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF7D8590.toInt())
+            setTextColor(AppTheme.colors.input)
+            setHintTextColor(AppTheme.colors.hint)
             setText(prefs.trafficKey(provider))
             isSingleLine = true
         }
         col.addView(edit)
-        col.addView(a.label("${providerName(provider)} の開発者サイトで作ったキーを貼り付けてください。キーは端末の中にだけ保存します。", 12f, color = 0xFF8D96A3.toInt()))
+        col.addView(a.label("${providerName(provider)} の開発者サイトで作ったキーを貼り付けてください。キーは端末の中にだけ保存します。", 12f, color = AppTheme.colors.bodyDim))
         AlertDialog.Builder(a, THEME)
             .setTitle("API キー（${providerName(provider)}）")
             .setView(col)
@@ -630,7 +630,7 @@ object SettingsDialogs {
         col.addView(a.label(
             "走行中に登録すると、その地点と進行方向を記録します（Android Auto では、高速道路を走行中に画面右上のカメラのボタンでも登録できます）。\n" +
                 "CSV 形式: 緯度,経度,進行方位(度),制限速度,名称（1 行 1 件、見出し行は任意）。進行方位を入れると、その向きの車線だけに付きます。",
-            12f, color = 0xFF8D96A3.toInt()
+            12f, color = AppTheme.colors.bodyDim
         ).apply { gravity = Gravity.START })
         AlertDialog.Builder(a, THEME)
             .setTitle("登録したオービス")

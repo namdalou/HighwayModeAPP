@@ -20,6 +20,9 @@ import kotlin.math.sqrt
  *  - 速さ: 1 周 [CYCLE_MS]（72 秒）。1 段は 0.5 秒で、見た目の差は見分けられる差の 1/3 以下
  *
  * 時刻だけで決まるので、スマホ・車の画面・設定画面の見本で同じ色になる。
+ *
+ * v2.29: 明るい背景（ライトテーマ）用の色の輪（[lightTops]・[lightBottoms]）。色の並び・段の数・進む速さは同じで、
+ * 白に近い背景でも見えるように、中くらいの明るさの色にしてある（淡い色のままだと背景に溶ける）。
  */
 object ColorFlow {
 
@@ -41,6 +44,7 @@ object ColorFlow {
     /** 決め手の色（バーの上・下）と、そのあたりに留まる時間の割合 */
     private class Stop(val top: Int, val bottom: Int, val pace: Double)
 
+    /** 暗い背景（ダークテーマ）用 */
     private val STOPS = arrayOf(
         Stop(0x9AE2FF, 0x5CBEF8, 1.0),   // 水色
         Stop(0xA6CFFF, 0x7DB3FF, 1.0),   // 明るい青
@@ -53,14 +57,37 @@ object ColorFlow {
         Stop(0x96F0E8, 0x5AD7D3, 1.0)    // アクア
     )
 
+    /** 明るい背景（ライトテーマ）用（v2.29）。並びは [STOPS] と同じ */
+    private val LIGHT_STOPS = arrayOf(
+        Stop(0x1E9BE6, 0x74C8F7, 1.0),   // 水色
+        Stop(0x4A86EC, 0x93BDFA, 1.0),   // 青
+        Stop(0x8C78EE, 0xBDB2FB, 0.75),  // ラベンダー
+        Stop(0xEE6FAE, 0xFBAED3, 0.6),   // ピンク
+        Stop(0xF5835C, 0xFDB99C, 0.8),   // ピーチ
+        Stop(0xE0A011, 0xF6CF6B, 1.0),   // 山吹色
+        Stop(0x79B32E, 0xB4DB79, 1.0),   // 若草色
+        Stop(0x27B17A, 0x81DBB3, 1.0),   // ミント
+        Stop(0x14AEB4, 0x73DADA, 1.0)    // アクア
+    )
+
     /** 段ごとの色（バーの上・下。0xFFRRGGBB。書き換えないこと） */
     val tops = IntArray(STEPS)
     val bottoms = IntArray(STEPS)
 
+    /** 明るい背景用の、段ごとの色（v2.29。書き換えないこと） */
+    val lightTops = IntArray(STEPS)
+    val lightBottoms = IntArray(STEPS)
+
     init {
-        val n = STOPS.size
-        val top = Array(n) { toLab(STOPS[it].top) }
-        val bottom = Array(n) { toLab(STOPS[it].bottom) }
+        build(STOPS, tops, bottoms)
+        build(LIGHT_STOPS, lightTops, lightBottoms)
+    }
+
+    /** 決め手の色から、段ごとの色（上・下）を作る */
+    private fun build(stops: Array<Stop>, tops: IntArray, bottoms: IntArray) {
+        val n = stops.size
+        val top = Array(n) { toLab(stops[it].top) }
+        val bottom = Array(n) { toLab(stops[it].bottom) }
         // 決め手の色の間を細かく分けて、曲線の道のり（見た目の差の合計）を測る
         val total = n * FINE
         val pt = Array(total) { curve(top, it) }
@@ -68,7 +95,7 @@ object ColorFlow {
         val way = DoubleArray(total + 1)
         for (i in 0 until total) {
             val j = (i + 1) % total
-            way[i + 1] = way[i] + (difference(pt[i], pt[j]) + difference(pb[i], pb[j])) / 2 * pace(i.toDouble() / FINE)
+            way[i + 1] = way[i] + (difference(pt[i], pt[j]) + difference(pb[i], pb[j])) / 2 * pace(stops, i.toDouble() / FINE)
         }
         // 道のりを STEPS 等分する
         var i = 0
@@ -112,12 +139,12 @@ object ColorFlow {
     }
 
     /** 位置 pos（決め手の色の番号）のあたりに留まる時間の割合（決め手の色の間はなめらかにつなぐ） */
-    private fun pace(pos: Double): Double {
-        val n = STOPS.size
+    private fun pace(stops: Array<Stop>, pos: Double): Double {
+        val n = stops.size
         val i = pos.toInt() % n
         val f = pos - pos.toInt()
         val w = (1 - cos(PI * f)) / 2
-        return STOPS[i].pace * (1 - w) + STOPS[(i + 1) % n].pace * w
+        return stops[i].pace * (1 - w) + stops[(i + 1) % n].pace * w
     }
 
     private fun between(a: DoubleArray, b: DoubleArray, f: Double) = DoubleArray(3) { a[it] + (b[it] - a[it]) * f }
@@ -144,7 +171,7 @@ object ColorFlow {
     }
 
     /** OKLab → 0xFFRRGGBB。画面で出せない色は、明るさと色合いを保ったまま、出せるところまで淡くする */
-    private fun toRgb(lab: DoubleArray): Int {
+    internal fun toRgb(lab: DoubleArray): Int {
         var k = 1.0
         if (!displayable(lab, 1.0)) {
             var lo = 0.0

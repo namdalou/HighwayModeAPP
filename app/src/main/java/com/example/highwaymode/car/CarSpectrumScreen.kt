@@ -15,7 +15,9 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
 import androidx.core.graphics.drawable.IconCompat
+import com.example.highwaymode.core.dual.ThemeChoice
 import com.example.highwaymode.data.AppSettings
+import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.ui.SpectrumPreviewView
 import com.example.spectrum.SpectrumEngine
 import com.example.spectrum.SpectrumPainter
@@ -25,7 +27,7 @@ import com.example.spectrum.SpectrumStyle
  * 車の画面で、スペアナの表示の種類を選ぶ（v2.14。メニューの「スペアナの表示」から開く）。
  *
  * 走行中に出せる一覧の数（6 件）に収まるよう、種類をまとめて 2 段にする:
- *  - 1 段目: LED バー（標準）・カーオーディオ（3 種類）・アナログメーター（2 種類）・バー・曲線・ドット（4 種類）
+ *  - 1 段目: LED バー（標準）・カーオーディオ（3 種類）・アナログメーター（2 種類）・バー・曲線・ドット（4 種類）・画面のテーマ（v2.29）
  *  - 2 段目: まとめの中の種類（アナログメーターは、照明の色・メーターを 1 つにするスイッチも）
  * 選ぶとすぐに反映して、車の画面（音楽）に戻る。行には見本の小さな絵（止まった 1 枚）を付ける。
  *
@@ -86,7 +88,8 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
                 list.addItem(groupRow("カーオーディオ（3 種類）", GROUP_CAR_AUDIO, CAR_AUDIO))
                 list.addItem(groupRow("アナログメーター（2 種類）", GROUP_METER, METERS))
                 list.addItem(groupRow("バー・曲線・ドット（4 種類）", GROUP_OTHER, OTHERS))
-                "スペアナの表示"
+                list.addItem(themeRow())
+                "スペアナの表示・テーマ"
             }
         }
         @Suppress("DEPRECATION")
@@ -128,6 +131,25 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
         return b.build()
     }
 
+    /**
+     * 車の画面のテーマ（v2.29）: 押すたびに 自動 → ライト → ダーク と替える（スマホの設定の「画面のテーマ」と同じ設定）。
+     * 行の題名は変えない（変えると段が増える）。下に隠れている音楽の画面は、すぐ塗り替わる
+     */
+    private fun themeRow(): Row {
+        val prefs = Prefs(carContext)
+        val now = prefs.themeCar
+        val b = Row.Builder()
+            .setTitle("画面のテーマ（押すたびに切り替え）")
+            .addText("いま: ${CarTheme.LABELS[now]} → 次: ${CarTheme.LABELS[ThemeChoice.next(now)]}")
+            .setOnClickListener(CarTemplates.click {
+                prefs.themeCar = ThemeChoice.next(prefs.themeCar)
+                AppSettings.changed(carContext)
+                invalidate()
+            })
+        if (now == ThemeChoice.AUTO) b.addText("Android Auto の昼・夜に合わせます（いまは${if (CarTheme.light) "ライト" else "ダーク"}）")
+        return b.build()
+    }
+
     /** 見本の絵（描けなかったら絵なしで行だけ出す） */
     private fun icon(v: Int): CarIcon? = try {
         CarIcon.Builder(IconCompat.createWithBitmap(sample(v))).build()
@@ -149,9 +171,10 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
         private const val SAMPLE_W = 144
         private const val SAMPLE_H = 90
 
-        /** 見本の絵（色・メーターの設定が変わったら作り直す） */
+        /** 見本の絵（色・メーターの設定、車の画面のテーマが変わったら作り直す） */
         private val samples = HashMap<Int, Bitmap>()
         private var samplesVersion = -1
+        private var samplesLight = false
 
         /**
          * 見本の絵を先に作っておく（v2.21。車の画面を出してしばらくしてから、低い優先度の別のスレッドで）。
@@ -172,19 +195,21 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
 
         @Synchronized
         private fun sample(v: Int): Bitmap {
-            if (samplesVersion != SpectrumStyle.version) {
+            val light = CarTheme.light
+            if (samplesVersion != SpectrumStyle.version || samplesLight != light) {
                 samples.clear()
                 samplesVersion = SpectrumStyle.version
+                samplesLight = light
             }
-            return samples.getOrPut(v) { render(v) }
+            return samples.getOrPut(v) { render(v, light) }
         }
 
-        /** 見本の絵を描く（設定画面の見本と同じ、止まった 1 枚） */
-        private fun render(v: Int): Bitmap {
+        /** 見本の絵を描く（設定画面の見本と同じ、止まった 1 枚。車の画面のテーマの色で） */
+        private fun render(v: Int, light: Boolean): Bitmap {
             val bmp = Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val cols = IntArray(2)
-            SpectrumPainter.screenBackground(v, cols)
+            SpectrumPainter.screenBackground(v, cols, light)
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(cols[0], cols[1])).apply {
                 cornerRadius = 10f
                 setBounds(0, 0, SAMPLE_W, SAMPLE_H)
@@ -194,6 +219,7 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
             val tops = IntArray(n)
             SpectrumStyle.colorsFor(SpectrumStyle.theme, SpectrumPreviewView.SAMPLE_ART, bottoms, tops)
             val p = SpectrumPainter(n)
+            p.light = light
             p.setColors(bottoms, tops)
             // 小さな絵なので、メーターは 1 つを大きく
             p.oneMeter = true

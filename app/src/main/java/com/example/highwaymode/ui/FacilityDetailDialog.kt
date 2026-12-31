@@ -74,7 +74,7 @@ object FacilityDetailDialog {
             sb.append("\n※ 施設・設備は OpenStreetMap の登録内容です。営業時間や工事規制などの最新情報は道路会社の案内をご確認ください。")
         }
 
-        AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(activity, AppTheme.dialogTheme)
             .setTitle(f.displayName)
             .setMessage(sb.toString())
             .setPositiveButton("閉じる", null)

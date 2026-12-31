@@ -5,13 +5,11 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
-import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
-import androidx.core.graphics.drawable.IconCompat
 import com.example.highwaymode.CarAutoStop
 import com.example.highwaymode.R
 import com.example.highwaymode.core.engine.EngineStatus
@@ -63,11 +61,11 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     finish()
                 }).build()
         )
-        // スペアナの表示の種類（v2.14。見本の絵つきの一覧を開く）
+        // スペアナの表示の種類（v2.14。見本の絵つきの一覧を開く）と、画面のテーマ（v2.29。その一覧の最後の行）
         list.addItem(
             Row.Builder()
-                .setTitle("スペアナの表示")
-                .addText("いま: ${SpectrumStyle.VISUAL_LABELS[SpectrumStyle.visual]}")
+                .setTitle("スペアナの表示・テーマ")
+                .addText("いま: ${SpectrumStyle.VISUAL_LABELS[SpectrumStyle.visual]}・テーマ ${CarTheme.LABELS[prefs.themeCar]}")
                 .setBrowsable(true)
                 .setOnClickListener(CarTemplates.click { screenManager.push(CarSpectrumScreen(carContext)) })
                 .build()
@@ -131,7 +129,7 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     )
                     .addAction(
                         Action.Builder()
-                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_exit)).build())
+                            .setIcon(CarTemplates.icon(carContext, R.drawable.ic_car_exit))
                             .setOnClickListener(CarTemplates.click {
                                 // 終了: このあとの切断では、判定時間を置かずにスマホ側の常駐も止める
                                 CarAutoStop.exitRequested = true

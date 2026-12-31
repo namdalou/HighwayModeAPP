@@ -131,43 +131,54 @@ class PanelRenderer(var density: Float) {
     @Volatile
     private var publishedHits: List<Hit> = emptyList()
 
-    private val bgFill = Paint().apply { color = 0xFF0A0C10.toInt() }
+    private val bgFill = Paint()
 
     private fun dp(v: Float) = v * density
 
-    // ---- 色
-    private val cBg = 0xFF0A0C10.toInt()
-    private val cBar = 0xFF2B313C.toInt()
-    private val cBarEdge = 0xFF3D4552.toInt()
-    private val cBarDim = 0xFF1C2028.toInt()
-    private val cEta = 0xFF000000.toInt()
-    private val cEtaEdge = 0xFF9AA4B2.toInt()
-    private val cText = Color.WHITE
-    private val cTextDim = 0xFF9AA3AE.toInt()
-    private val cSub = 0xFFA7B0BD.toInt()
+    // ---- 色（テーマで変わるもの。v2.29）
+    private var col = PanelColors.DARK
+
+    /**
+     * ライトテーマで描く（v2.29）。並び・大きさは同じで、色だけが違う。
+     * ライトテーマでは区画の地を塗らないので、持ち主が先に画面全体のシート（LightSheet）を塗っておくこと
+     */
+    var light = false
+        set(v) {
+            field = v
+            col = if (v) PanelColors.LIGHT else PanelColors.DARK
+        }
+
+    private val cBar get() = col.bar
+    private val cBarEdge get() = col.barEdge
+    /** 地・段・ボタンの上の文字 */
+    private val cText get() = col.text
+    private val cTextDim get() = col.textDim
+    private val cSub get() = col.sub
+    private val cStrip get() = col.strip
+    private val cBtnText get() = col.btnText
+
+    // ---- 色（どちらのテーマでも同じもの）
+    /** 色の付いた札・帯の上の文字 */
+    private val cOn = Color.WHITE
     private val cGreen = 0xFF1E8E3E.toInt()
     private val cPurple = 0xFF8E24AA.toInt()
     private val cBlue = 0xFF1565C0.toInt()
-    private val cStrip = 0xFF7D8590.toInt()
     private val cOrange = 0xFFF08C00.toInt()
     private val cRed = 0xFFE53935.toInt()
     private val cDarkRed = 0xFFB71C1C.toInt()
     private val cAmber = 0xFFFFB300.toInt()
     private val cGray = 0xFF616A75.toInt()
-    private val cBtn = 0xFF1A212B.toInt()
     /** カーナビ（Google マップ）の案内の色 */
     private val cNav = 0xFF1E6FD9.toInt()
-    private val cBtnEdge = 0xFF35404E.toInt()
-    private val cBtnText = 0xFFDDE5EE.toInt()
 
     // ---- 描画オブジェクト
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = cText
+        color = Color.WHITE
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
-    private val textNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cSub }
+    private val textNormal = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val path = Path()
 
@@ -198,9 +209,11 @@ class PanelRenderer(var density: Float) {
         s?.status == EngineStatus.ON_HIGHWAY || s?.status == EngineStatus.REST_STOP
 
     private fun drawPanel(c: Canvas, l0: Float, t0: Float, r0: Float, b0: Float, s: HighwaySnapshot?, nowMs: Long) {
-        // 自分の区画だけを塗る（2 画面表示では左側に Spectrum がある）
-        bgFill.color = cBg
-        c.drawRect(l0, t0, r0, b0, bgFill)
+        // 自分の区画だけを塗る（2 画面表示では左側に Spectrum がある）。ライトテーマは塗らない（画面全体のシートの上に描く）
+        if (col.bg != 0) {
+            bgFill.color = col.bg
+            c.drawRect(l0, t0, r0, b0, bgFill)
+        }
         panelTop = t0
         val w0 = r0 - l0
         val h0 = b0 - t0
@@ -222,7 +235,7 @@ class PanelRenderer(var density: Float) {
                 val infoW = ((right - left) * 0.37f).coerceIn(dp(200f), dp(420f))
                 val gap = dp(12f)
                 drawInfoColumn(c, s, left, top, left + infoW, bottom, nowMs)
-                fill.color = 0xFF1F252E.toInt()
+                fill.color = col.divider
                 val dx = left + infoW + gap / 2
                 c.drawRect(dx - dp(0.75f), top + dp(4f), dx + dp(0.75f), bottom - dp(4f), fill)
                 drawMainArea(c, s, left + infoW + gap, top, right, bottom, PanelForm.WIDE)
@@ -247,7 +260,7 @@ class PanelRenderer(var density: Float) {
 
     private fun drawAttribution(c: Canvas, r0: Float, b0: Float) {
         textNormal.textSize = dp(9f)
-        textNormal.color = 0xFF5F6873.toInt()
+        textNormal.color = col.credit
         textNormal.textAlign = Paint.Align.RIGHT
         c.drawText("地図 © OpenStreetMap contributors", r0 - dp(6f), b0 - dp(2.5f), textNormal)
         textNormal.textAlign = Paint.Align.LEFT
@@ -262,7 +275,7 @@ class PanelRenderer(var density: Float) {
             text.textSize = if (showSubLine) h * 0.46f else h * 0.62f
             cw = text.measureText(clock) + h * 0.4f
             rect.set(r - cw, t, r, t + h * (if (showSubLine) 0.78f else 0.92f))
-            fill.color = 0xFF1A1E25.toInt()
+            fill.color = col.box
             c.drawRoundRect(rect, h * 0.12f, h * 0.12f, fill)
             text.color = cText
             drawTextCentered(c, clock, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
@@ -291,6 +304,7 @@ class PanelRenderer(var density: Float) {
             stroke.strokeWidth = dp(1.2f)
             rect.inset(dp(2f), dp(2f))
             c.drawRoundRect(rect, h * 0.08f, h * 0.08f, stroke)
+            text.color = cOn
             drawTextCentered(c, ref, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
             x += bw + dp(8f)
         }
@@ -336,7 +350,7 @@ class PanelRenderer(var density: Float) {
         }
         if (sub.isNotEmpty()) {
             textNormal.textSize = fitSize(textNormal, sub, maxR - l, h * 0.22f)
-            textNormal.color = if (s?.dataMessage != null && !onHw) cAmber else cSub
+            textNormal.color = if (s?.dataMessage != null && !onHw) col.amberText else cSub
             drawTextCentered(c, sub, l, t + h * 0.78f, textNormal, Paint.Align.LEFT)
         }
     }
@@ -407,10 +421,10 @@ class PanelRenderer(var density: Float) {
             val bh = if (bn.soft) bannerH * 0.8f else bannerH
             rect.set(l, t, r, t + bh)
             if (bn.soft) {
-                // データの状態（GPS・通信など）は控えめに: 暗い地に黄色の文字
-                fill.color = 0xFF2A2410.toInt()
+                // データの状態（GPS・通信など）は控えめに: 薄い地に黄色の文字
+                fill.color = col.softBg
                 c.drawRoundRect(rect, dp(5f), dp(5f), fill)
-                textNormal.color = bn.color
+                textNormal.color = col.amberText
                 val msg = "⚠ " + bn.text
                 textNormal.textSize = fitSize(textNormal, msg, r - l - dp(16f), bh * 0.58f)
                 drawTextCentered(c, ellipsize(textNormal, msg, r - l - dp(16f)), l + dp(8f), t + bh / 2, textNormal, Paint.Align.LEFT)
@@ -422,7 +436,7 @@ class PanelRenderer(var density: Float) {
                     drawCameraIcon(c, tx + bh * 0.35f, t + bh / 2, bh * 0.36f)
                     tx += bh * 0.8f
                 }
-                text.color = cText
+                text.color = cOn
                 text.textSize = fitSize(text, bn.text, r - tx - dp(8f), bh * 0.6f)
                 drawTextCentered(c, ellipsize(text, bn.text, r - tx - dp(8f)), tx, t + bh / 2, text, Paint.Align.LEFT)
             }
@@ -580,7 +594,7 @@ class PanelRenderer(var density: Float) {
             text.textSize = dirH * 0.78f
             val cw = text.measureText(clock) + dirH * 0.5f
             rect.set(r - cw, y + dirH * 0.04f, r, y + dirH * 0.96f)
-            fill.color = 0xFF1A1E25.toInt()
+            fill.color = col.box
             c.drawRoundRect(rect, dirH * 0.2f, dirH * 0.2f, fill)
             text.color = cText
             drawTextCentered(c, clock, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
@@ -697,7 +711,7 @@ class PanelRenderer(var density: Float) {
                 c.drawRoundRect(rect, dp(6f), dp(6f), fill)
                 val tx = l + dp(10f)
                 val maxW = w - dp(18f)
-                text.color = cText
+                text.color = cOn
                 if (it.detail != null) {
                     text.textSize = fitSize(text, it.title, maxW, ih * 0.38f, minScale = 0.6f)
                     drawTextCentered(c, ellipsize(text, it.title, maxW), tx, y + ih * 0.32f, text, Paint.Align.LEFT)
@@ -709,7 +723,7 @@ class PanelRenderer(var density: Float) {
                     drawTextCentered(c, ellipsize(text, it.title, maxW), tx, y + ih / 2, text, Paint.Align.LEFT)
                 }
             } else {
-                // 1 行: 左に色の印、文字は白（小さい色付きの文字は映像の圧縮でにじむため）
+                // 1 行: 左に色の印、文字は地の上の色（小さい色付きの文字は映像の圧縮でにじむため）
                 fill.color = it.color
                 rect.set(l, y + ih * 0.18f, l + dp(5f), y + ih * 0.82f)
                 c.drawRoundRect(rect, dp(2f), dp(2f), fill)
@@ -785,9 +799,9 @@ class PanelRenderer(var density: Float) {
 
     /** 自車マーク（丸に進行方向の矢印） */
     private fun drawCarMarker(c: Canvas, cx: Float, cy: Float, mr: Float) {
-        fill.color = 0xFF2A2F37.toInt()
+        fill.color = col.carFill
         c.drawCircle(cx, cy, mr, fill)
-        stroke.color = 0xFFCFD6DE.toInt()
+        stroke.color = col.carRing
         stroke.strokeWidth = max(dp(1.5f), mr * 0.12f)
         c.drawCircle(cx, cy, mr, stroke)
         path.reset()
@@ -796,7 +810,7 @@ class PanelRenderer(var density: Float) {
         path.lineTo(cx, cy + mr * 0.22f)
         path.lineTo(cx - mr * 0.48f, cy + mr * 0.5f)
         path.close()
-        fill.color = 0xFF1E88E5.toInt()
+        fill.color = col.carArrow
         c.drawPath(path, fill)
     }
 
@@ -851,7 +865,7 @@ class PanelRenderer(var density: Float) {
                 val maxW = rightLimit - midL
                 if (s.deadReckoning) {
                     // トンネル内など: 路線名の代わりに推測航法中であることを出す
-                    textNormal.color = cAmber
+                    textNormal.color = col.amberText
                     val msg = "推測航法（トンネル内など）"
                     if (maxW > dp(40f)) {
                         textNormal.textSize = fitSize(textNormal, msg, maxW, h * 0.42f)
@@ -873,7 +887,7 @@ class PanelRenderer(var density: Float) {
         // ---- 地図の出典（下端に小さく）
         val maxW = rightLimit + dp(2f) - midL
         if (maxW > dp(30f)) {
-            textNormal.color = 0xFF5F6873.toInt()
+            textNormal.color = col.credit
             var label = "地図 © OpenStreetMap contributors"
             textNormal.textSize = fitSize(textNormal, label, maxW, dp(9f), minScale = 0.78f)
             if (textNormal.measureText(label) > maxW) {
@@ -904,7 +918,7 @@ class PanelRenderer(var density: Float) {
                 stroke.strokeWidth = max(dp(1f), size * 0.05f)
                 rect.inset(size * 0.08f, size * 0.08f)
                 c.drawRoundRect(rect, size * 0.12f, size * 0.12f, stroke)
-                text.color = cText
+                text.color = cOn
                 drawTextCentered(c, ref, rect.centerX(), cy, text, Paint.Align.CENTER)
                 x += bw + size * 0.25f
             }
@@ -1020,7 +1034,7 @@ class PanelRenderer(var density: Float) {
         rect.set(nextL, t, r1, b)
         drawButtonBg(c, rect, enabled = hasNext)
         if (hasNext) hits.add(Hit(RectF(rect), null, BUTTON_PAGE_NEXT))
-        val fg = if (hasNext) cBtnText else 0xFF6B7480.toInt()
+        val fg = if (hasNext) cBtnText else col.btnOffText
         var x = nextL + h * 0.3f
         drawChevron(c, x + h * 0.2f, (t + b) / 2, h * 0.2f, up = true, color = fg)
         x += h * 0.6f
@@ -1031,7 +1045,7 @@ class PanelRenderer(var density: Float) {
         x += text.measureText(label) + h * 0.35f
         // 右端: ページ
         textNormal.textSize = h * 0.36f
-        textNormal.color = 0xFF8A94A1.toInt()
+        textNormal.color = col.pageText
         val pageText = "${pg + 1}/$pages"
         val pw = textNormal.measureText(pageText)
         drawTextCentered(c, pageText, r1 - h * 0.3f - pw, (t + b) / 2, textNormal, Paint.Align.LEFT)
@@ -1048,7 +1062,7 @@ class PanelRenderer(var density: Float) {
     /** 表示中の範囲より先の、いちばん気にすべきこと（渋滞・事故・通行止め。無ければ次の施設） */
     private fun beyondSummary(s: HighwaySnapshot, list: List<FacilityView>, from: Int): Pair<String, Int> {
         if (from >= list.size) {
-            return (if (s.routeTruncated) "前方の地図データを読み込み中…" else "この先の施設はありません") to 0xFF8A94A1.toInt()
+            return (if (s.routeTruncated) "前方の地図データを読み込み中…" else "この先の施設はありません") to col.pageText
         }
         val rest = list.subList(from, list.size)
         val ev = rest.firstOrNull { it.type != FacilityType.CAMERA && (it.closedBefore || it.jamBeforeM >= 200 || it.slowBeforeM >= 300 || it.trafficNote != null) }
@@ -1060,8 +1074,8 @@ class PanelRenderer(var density: Float) {
                 else -> ev.trafficNote ?: "交通情報"
             }
             val color = when {
-                ev.closedBefore || ev.jamBeforeM >= 1000 -> 0xFFFF6B66.toInt()
-                else -> 0xFFFFA94D.toInt()
+                ev.closedBefore || ev.jamBeforeM >= 1000 -> col.jamText
+                else -> col.slowText
             }
             return "$what（${ev.displayName}の手前）" to color
         }
@@ -1072,9 +1086,9 @@ class PanelRenderer(var density: Float) {
 
     private fun drawButtonBg(c: Canvas, r: RectF, enabled: Boolean) {
         val rad = r.height() * 0.24f
-        fill.color = if (enabled) cBtn else 0xFF12161C.toInt()
+        fill.color = if (enabled) col.btn else col.btnOff
         c.drawRoundRect(r, rad, rad, fill)
-        stroke.color = if (enabled) cBtnEdge else 0xFF222831.toInt()
+        stroke.color = if (enabled) col.btnEdge else col.btnOffEdge
         stroke.strokeWidth = dp(1f)
         c.drawRoundRect(r, rad, rad, stroke)
     }
@@ -1135,13 +1149,13 @@ class PanelRenderer(var density: Float) {
         // 名称バー
         rect.set(l, nameTop, r, nameBottom)
         fill.color = when {
-            isCam -> 0xFF3A2224.toInt()
-            dim -> cBarDim
+            isCam -> col.camBar
+            dim -> col.barDim
             else -> cBar
         }
         c.drawRoundRect(rect, dp(4f), dp(4f), fill)
         // カーナビで降りる IC は、名前の枠を案内の色で目立たせる
-        stroke.color = if (f.navExit) cNav else if (isCam) 0xFF6D2E31.toInt() else cBarEdge
+        stroke.color = if (f.navExit) cNav else if (isCam) col.camEdge else cBarEdge
         stroke.strokeWidth = if (f.navExit) dp(2.5f) else dp(1f)
         c.drawRoundRect(rect, dp(4f), dp(4f), stroke)
 
@@ -1163,7 +1177,7 @@ class PanelRenderer(var density: Float) {
             else -> cGreen
         }
         c.drawRoundRect(rect, dp(3f), dp(3f), fill)
-        text.color = if (dim) 0xFFD0D5DB.toInt() else cText
+        text.color = if (dim) col.badgeDimText else cOn
         text.textSize = fitSize(text, badge, bw - bs * 0.15f, bs * 0.5f)
         drawTextCentered(c, badge, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
 
@@ -1213,9 +1227,9 @@ class PanelRenderer(var density: Float) {
         path.lineTo(r, etaBottom)
         path.lineTo(el + slant, etaBottom)
         path.close()
-        fill.color = cEta
+        fill.color = col.eta
         c.drawPath(path, fill)
-        stroke.color = if (dim) 0xFF59616C.toInt() else cEtaEdge
+        stroke.color = if (dim) col.etaEdgeDim else col.etaEdge
         stroke.strokeWidth = dp(1.2f)
         c.drawPath(path, stroke)
 
@@ -1227,7 +1241,7 @@ class PanelRenderer(var density: Float) {
         }
         text.textSize = min(etaH * (if (isCam) 0.5f else etaFontK), if (style == RowStyle.BIG) dp(58f) else dp(40f))
         text.color = when {
-            f.closedBefore && !isCam -> cRed
+            f.closedBefore && !isCam -> col.redText
             dim -> cTextDim
             else -> cText
         }
@@ -1269,7 +1283,7 @@ class PanelRenderer(var density: Float) {
             rect.set(ix, iy, ix + w, iy + iconSize)
             fill.color = color
             c.drawRoundRect(rect, dp(3f), dp(3f), fill)
-            text.color = cText
+            text.color = cOn
             drawTextCentered(c, shown, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
             ix += w + dp(5f)
         }
@@ -1326,11 +1340,11 @@ class PanelRenderer(var density: Float) {
         if (s != null) {
             val acc = s.gpsAccuracyM
             when {
-                s.deadReckoning -> chips.add((if (s.speedSource == "車速信号") "推測航法（車速）" else "推測航法") to cAmber)
+                s.deadReckoning -> chips.add((if (s.speedSource == "車速信号") "推測航法（車速）" else "推測航法") to col.amberChip)
                 // 推測航法に入るまで（測位の間隔によって 2.6〜6 秒）は GPS のまま（v2.24。3 秒で「GPS 待ち」にすると、間隔のあく端末で入れ替わる）
                 acc != null && (s.gpsAgeSec ?: 99.0) < 8 ->
                     chips.add((if (s.gpsFromVehicle) "車の GPS ±" else "GPS ±") + "${acc.roundToInt()}m" to 0xFF43A047.toInt())
-                else -> chips.add("GPS 待ち" to cAmber)
+                else -> chips.add("GPS 待ち" to col.amberChip)
             }
             val tr = s.traffic
             if (tr != null) {
@@ -1402,7 +1416,7 @@ class PanelRenderer(var density: Float) {
         // GPS・通信などの問題（読み込み中の表示で出していないもの）
         val dm = s?.dataMessage
         if (dm != null && s.status != EngineStatus.LOADING_MAP) {
-            textNormal.color = cAmber
+            textNormal.color = col.amberText
             textNormal.textSize = fitSize(textNormal, dm, r - l, dp(15f))
             drawTextCentered(c, dm, cx, cy + dp(48f), textNormal, Paint.Align.CENTER)
         }
@@ -1423,7 +1437,7 @@ class PanelRenderer(var density: Float) {
         var x = l
         for (i in labels.indices) {
             rect.set(x, t + dp(4f), x + bw, b)
-            fill.color = 0xFF232830.toInt()
+            fill.color = col.phoneBtn
             c.drawRoundRect(rect, dp(6f), dp(6f), fill)
             stroke.color = cBarEdge
             stroke.strokeWidth = dp(1f)
@@ -1435,13 +1449,13 @@ class PanelRenderer(var density: Float) {
             x += bw + gap
         }
         textNormal.textSize = dp(9.5f)
-        textNormal.color = 0xFF7D8590.toInt()
+        textNormal.color = col.creditPhone
         drawTextCentered(c, "地図 © OpenStreetMap", r - attribW / 2, (t + b) / 2 - dp(6f), textNormal, Paint.Align.CENTER)
         drawTextCentered(c, "contributors (ODbL)", r - attribW / 2, (t + b) / 2 + dp(8f), textNormal, Paint.Align.CENTER)
     }
 
     private fun drawOverlay(c: Canvas, msg: String, l: Float, t: Float, r: Float, b: Float) {
-        fill.color = 0xE6000000.toInt()
+        fill.color = col.overlay
         c.drawRect(l, t, r, b, fill)
         textNormal.color = cText
         textNormal.textSize = dp(17f)

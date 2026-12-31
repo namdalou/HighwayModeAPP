@@ -40,6 +40,14 @@ class HighwayPanelView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** ライトテーマで描くか（v2.29） */
+    var light: Boolean
+        get() = renderer.light
+        set(v) {
+            renderer.light = v
+            invalidate()
+        }
+
     private var snap: HighwaySnapshot? = null
     private var insetL = 0
     private var insetT = 0

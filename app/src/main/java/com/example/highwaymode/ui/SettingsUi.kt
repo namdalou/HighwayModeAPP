@@ -32,18 +32,19 @@ import kotlin.math.max
 class SettingsUi(private val a: Activity) {
 
     companion object {
-        val C_BG = 0xFF0A0F14.toInt()
-        val C_BAR = 0xFF0F161D.toInt()
-        val C_CARD = 0xFF131B23.toInt()
-        val C_CARD_EDGE = 0xFF1F2B36.toInt()
-        val C_DIVIDER = 0xFF1C2630.toInt()
-        val C_TITLE = 0xFFE9EFF5.toInt()
-        val C_SUB = 0xFF8C98A5.toInt()
-        val C_ACCENT = 0xFF28BEF5.toInt()
-        val C_OK = 0xFF4CD07D.toInt()
-        val C_WARN = 0xFFFFB300.toInt()
-        val C_DANGER = 0xFFFF7A70.toInt()
-        const val DIALOG_THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert
+        // 色は、いまのテーマ（ライト・ダーク）の値を毎回読む（v2.29。実際の色は UiColors）
+        val C_BG: Int get() = AppTheme.colors.bg
+        val C_BAR: Int get() = AppTheme.colors.bar
+        val C_CARD: Int get() = AppTheme.colors.card
+        val C_CARD_EDGE: Int get() = AppTheme.colors.cardEdge
+        val C_DIVIDER: Int get() = AppTheme.colors.divider
+        val C_TITLE: Int get() = AppTheme.colors.title
+        val C_SUB: Int get() = AppTheme.colors.sub
+        val C_ACCENT: Int get() = AppTheme.colors.accent
+        val C_OK: Int get() = AppTheme.colors.ok
+        val C_WARN: Int get() = AppTheme.colors.warn
+        val C_DANGER: Int get() = AppTheme.colors.danger
+        val DIALOG_THEME: Int get() = AppTheme.dialogTheme
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
@@ -155,6 +156,8 @@ class SettingsUi(private val a: Activity) {
         val holder = MaxWidthFrame(a, dp(720))
         holder.addView(content, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL))
         val scroll = ScrollView(a).apply {
+            // 番号を付けておくと、画面を作り直しても（テーマを変えた・スマホを回した）、見ていた場所に戻る
+            id = android.R.id.list
             isFillViewport = true
             setBackgroundColor(C_BG)
         }
@@ -172,6 +175,14 @@ class SettingsUi(private val a: Activity) {
             insets
         }
         a.setContentView(root)
+        if (AppTheme.light) {
+            // 明るい地では、ステータスバーなどの地を上の帯と同じ色に、絵を暗い色にする（ダークは、これまでどおり端末の標準）
+            @Suppress("DEPRECATION")
+            a.window.statusBarColor = C_BAR
+            @Suppress("DEPRECATION")
+            a.window.navigationBarColor = C_BAR
+            AppTheme.applyBarIcons(a)
+        }
         return content
     }
 
@@ -241,8 +252,8 @@ class SettingsUi(private val a: Activity) {
             isClickable = false
             isFocusable = false
             val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            thumbTintList = ColorStateList(states, intArrayOf(C_ACCENT, 0xFFB7C0C9.toInt()))
-            trackTintList = ColorStateList(states, intArrayOf(0x8028BEF5.toInt(), 0xFF3A4652.toInt()))
+            thumbTintList = ColorStateList(states, intArrayOf(C_ACCENT, AppTheme.colors.thumbOff))
+            trackTintList = ColorStateList(states, intArrayOf(AppTheme.colors.trackOn, AppTheme.colors.trackOff))
         }
         val row = makeRow(card, title, summary, sw, chevron = false)
         row.body.setOnClickListener {

@@ -1,7 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- スマホの画面のテーマ（v2.29 でライトを足した）。
+         Theme.HighwayMode はマニフェストに書いてあるもので、起動画面（アプリの絵だけの画面）の色になる。端末がダークテーマでないとき
+         （Android 10 以降）は values-notnight-v29 のライトの色。画面を作るときは、設定に合わせて Dark・Light のどちらかを使う（ui/AppTheme）。
+         名前は変えないこと（Android が、起動画面に使うテーマの名前を覚えている） -->
     <style name="Theme.HighwayMode" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:colorBackground">@color/window_background</item>
+    </style>
+
+    <style name="Theme.HighwayMode.Dark" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+    </style>
+
+    <style name="Theme.HighwayMode.Light" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background_light</item>
+        <item name="android:colorBackground">@color/window_background_light</item>
+        <!-- ステータスバー・ナビゲーションバーの絵を暗い色に -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <!-- 端末がダークテーマで、設定をライトに固定しているとき、端末に色を反転させない -->
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>
 </resources>

@@ -4,10 +4,12 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -94,6 +96,8 @@ class HighwaySession : Session() {
         AppPresence.install(ctx)
         // つながり直した: 接続が切れたあとの「止める予定」を取り消す
         CarAutoStop.onCarConnected()
+        // 画面を作る前に、Android Auto の昼・夜を読む（はじめから合ったテーマで描く。v2.29）
+        CarTheme.onConnected(ctx)
         Prefs(ctx).carUsedOnce = true
         // エンジン（測位・地図・渋滞情報）を起動。常駐サービスは画面を切り替えても・スマホで開いていなくても測位を続けるため
         EngineHost.start(ctx)
@@ -106,7 +110,7 @@ class HighwaySession : Session() {
         val missing = PERMISSIONS.filter { ctx.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         return if (missing.contains(Manifest.permission.ACCESS_FINE_LOCATION) || missing.isNotEmpty() && !askedOnce) {
             askedOnce = true
-            ctx.getCarService(androidx.car.app.ScreenManager::class.java).push(main)
+            ctx.getCarService(ScreenManager::class.java).push(main)
             PermissionScreen(ctx, missing) {
                 EngineHost.restartLocation()
                 SpectrumEngine.retry(ctx.applicationContext)
@@ -116,6 +120,21 @@ class HighwaySession : Session() {
         } else {
             startVehicleInput()
             main
+        }
+    }
+
+    /**
+     * Android Auto から、車の画面の設定が変わった知らせ（v2.29）。昼・夜（Android Auto のライト・ダーク、車のライトの点灯・消灯など）が
+     * 変わったら、画面のテーマを替える。音楽・ハイウェイの画面は [CarTheme] の変化ですぐ塗り替わる。
+     * スペアナの一覧を開いているときは、見本の絵も替える（行の題名は変わらないので、画面の段は増えない）
+     */
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        if (!CarTheme.onHostChanged(newConfiguration)) return
+        try {
+            val top = carContext.getCarService(ScreenManager::class.java).top
+            if (top is CarSpectrumScreen) top.invalidate()
+        } catch (e: Exception) {
+            // 画面がまだ無い
         }
     }
 
