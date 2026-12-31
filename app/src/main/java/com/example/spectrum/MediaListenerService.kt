@@ -2,6 +2,7 @@ package com.example.spectrum
 
 import android.app.Notification
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -47,6 +48,18 @@ class MediaListenerService : NotificationListenerService() {
             "com.sonyericsson.music.metachanged",
             "com.samsung.sec.android.MusicPlayer.metachanged"
         )
+
+        /**
+         * 通知の受け取りが切れているときに、つなぎ直しを頼む（通知へのアクセスが許可されていなければ何も起きない）。
+         * 切れている間は曲情報の通知・ナビの案内が届かない（v2.29）
+         */
+        fun requestRebind(ctx: Context) {
+            try {
+                requestRebind(ComponentName(ctx, MediaListenerService::class.java))
+            } catch (_: Exception) {
+                // 次の機会に再試行
+            }
+        }
     }
 
     private var receiverRegistered = false
@@ -77,6 +90,7 @@ class MediaListenerService : NotificationListenerService() {
         NowPlaying.listenerConnected = true
         registerMetaReceiver()
         MediaTracker.start(this)
+        try { NotificationHooks.onConnection?.invoke(true) } catch (_: Exception) { }
         try { activeNotifications?.forEach { onNotificationPosted(it) } } catch (_: Exception) { }
         MediaTracker.pick()
     }
@@ -91,6 +105,25 @@ class MediaListenerService : NotificationListenerService() {
         }
         // メディアセッションの追跡(MediaTracker)は通知リスナーが切れても続ける
         if (!MediaTracker.hasCurrent) NowPlaying.clearAll()
+        try { NotificationHooks.onConnection?.invoke(false) } catch (_: Exception) { }
+        // 切れたままにしない: つなぎ直しを頼む（利用者が許可を外したときは、つながらない）
+        requestRebind(applicationContext)
+    }
+
+    /**
+     * いま出ている通知のうち、パッケージ名が合うものだけを取り寄せる（v2.29）。通知の番号の一覧（手元にある）で選んでから
+     * 取り寄せるので、全部の通知を取り寄せるより軽い。受け取れないときは null
+     */
+    fun activeOf(match: (String) -> Boolean): List<StatusBarNotification>? {
+        return try {
+            val all = currentRanking?.orderedKeys ?: return null
+            // 番号の形: 「利用者|パッケージ名|番号|名札|uid」。違う形なら取り寄せて確かめる
+            val keys = all.filter { k -> k.split('|').getOrNull(1)?.let(match) ?: true }
+            if (keys.isEmpty()) emptyList()
+            else getActiveNotifications(keys.toTypedArray())?.filter { match(it.packageName) } ?: emptyList()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun registerMetaReceiver() {

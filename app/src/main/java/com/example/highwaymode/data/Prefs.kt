@@ -3,6 +3,7 @@ package com.example.highwaymode.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.highwaymode.BuildConfig
+import com.example.highwaymode.core.dual.ThemeChoice
 import com.example.highwaymode.core.net.OverpassHttp
 
 /** アプリ設定・学習値の保存 */
@@ -134,6 +135,16 @@ class Prefs(context: Context) {
     var etaStyle: Int
         get() = sp.getInt(KEY_ETA_STYLE, 0).coerceIn(0, 1)
         set(v) = sp.edit().putInt(KEY_ETA_STYLE, v).apply()
+
+    /** スマホの画面のテーマ（v2.29。[ThemeChoice] の番号: 0=自動（端末のダークテーマの設定に合わせる）, 1=ライト, 2=ダーク） */
+    var themePhone: Int
+        get() = sp.getInt(KEY_THEME_PHONE, ThemeChoice.AUTO).coerceIn(ThemeChoice.AUTO, ThemeChoice.DARK)
+        set(v) = sp.edit().putInt(KEY_THEME_PHONE, v).apply()
+
+    /** 車の画面のテーマ（v2.29。[ThemeChoice] の番号: 0=自動（Android Auto の昼・夜に合わせる）, 1=ライト, 2=ダーク） */
+    var themeCar: Int
+        get() = sp.getInt(KEY_THEME_CAR, ThemeChoice.AUTO).coerceIn(ThemeChoice.AUTO, ThemeChoice.DARK)
+        set(v) = sp.edit().putInt(KEY_THEME_CAR, v).apply()
 
     /** スマホの画面の向き（0=自動, 1=縦に固定, 2=横に固定） */
     var orientation: Int
@@ -269,6 +280,8 @@ class Prefs(context: Context) {
         private const val KEY_VOICE_RATE = "voice_rate"
         private const val KEY_EXIT_DELAY = "dual_exit_delay_sec"
         private const val KEY_ETA_STYLE = "eta_style"
+        private const val KEY_THEME_PHONE = "theme_phone"
+        private const val KEY_THEME_CAR = "theme_car"
         private const val KEY_ORIENTATION = "screen_orientation"
         private const val KEY_KEEP_SCREEN = "keep_screen_on"
         private const val KEY_BATTERY_SAVER = "battery_saver"

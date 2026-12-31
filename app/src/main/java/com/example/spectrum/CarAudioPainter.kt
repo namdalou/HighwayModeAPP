@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.highwaymode.core.color.LightTones
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -32,6 +33,7 @@ import kotlin.math.pow
  * 奥へすぼまる形は、平らに描いた絵を射影変換（Matrix.setPolyToPoly）で台形に写して描く（1 本 1 回で描くのはそのまま）。
  * 色の設定が標準の青のときは本物の色で、ほかの色を選んだときは点灯している段をその色にする。
  * v2.9: 動画のコマを測り直して、段の数・段の太さ・色・段の間のもや（点灯しているところだけ）を合わせた。
+ * v2.29: ライトテーマ（[light]）では、形・動きはそのままで、段・もや・ピークの色を白い背景用にする。
  */
 class CarAudioPainter(private val bands: Int) {
 
@@ -61,6 +63,9 @@ class CarAudioPainter(private val bands: Int) {
 
         private val STD_BOTTOM = Color.rgb(0, 90, 200)
         private val STD_TOP = Color.rgb(40, 190, 245)
+
+        /** 標準の青か（本物の色で描く） */
+        fun isStandard(bottom: Int, top: Int): Boolean = bottom == STD_BOTTOM && top == STD_TOP
     }
 
     // ================================================================== 色
@@ -71,17 +76,29 @@ class CarAudioPainter(private val bands: Int) {
     private var tintTop = STD_TOP
     private var colorsVersion = 0
 
+    /** ライトテーマ（v2.29）: 白に近い背景の上に描く */
+    var light = false
+        set(v) {
+            if (field == v) return
+            field = v
+            lightPeak = LightTones.peak(tintTop)
+            colorsVersion++
+        }
+    /** 白い背景でのピークの色（設定の色が標準の青でないとき。上の段の色より濃く） */
+    private var lightPeak = 0
+
     /**
      * 照明の色（下・上）。昔のデッキの照明と同じく、全部の列を 1 つの色で光らせる
-     * （帯ごとに色が違う設定では真ん中の帯の色。「グラデーション」では全体の色がゆっくり変わる）
-     * @param uniform どの帯も同じ色（標準の青なら、本物の色で描く）
+     * （帯ごとに色が違う設定では真ん中の帯の色。「グラデーション」では全体の色がゆっくり変わる）。
+     * ライトテーマでは、白い背景用にした色を受け取る
+     * @param standard 設定の色が標準の青（本物の色で描く。[isStandard]）
      */
-    fun setColors(bottom: Int, top: Int, uniform: Boolean) {
-        val auth = uniform && bottom == STD_BOTTOM && top == STD_TOP
-        if (auth == authentic && bottom == tintBottom && top == tintTop) return
-        authentic = auth
+    fun setColors(bottom: Int, top: Int, standard: Boolean) {
+        if (standard == authentic && bottom == tintBottom && top == tintTop) return
+        authentic = standard
         tintBottom = bottom
         tintTop = top
+        if (light) lightPeak = LightTones.peak(top)
         colorsVersion++
     }
 
@@ -89,6 +106,17 @@ class CarAudioPainter(private val bands: Int) {
     private fun litColor(style: Int, k: Int, rows: Int): Int {
         val f = if (rows > 1) k.toFloat() / (rows - 1) else 0f
         if (!authentic) return mix(tintBottom, tintTop, f)
+        if (light) return when (style) {
+            // 白い背景: 同じ並びの色を、上ほど濃く（床・下の段は淡く、白だった段は淡い青に）
+            STYLE_BLUE -> mix(Color.rgb(134, 190, 255), Color.rgb(44, 116, 236), f)
+            STYLE_STEREO -> when {
+                k == 0 -> Color.rgb(152, 172, 206)
+                f < 0.3f -> Color.rgb(98, 208, 224)
+                f < 0.68f -> Color.rgb(46, 172, 230)
+                else -> Color.rgb(52, 108, 230)
+            }
+            else -> if (f < 0.45f) Color.rgb(156, 190, 236) else Color.rgb(16, 160, 204)
+        }
         return when (style) {
             // 動画（DPX-990MD）: 点灯している段は明るい水色がかった青（下ほど少し深い青）
             STYLE_BLUE -> mix(Color.rgb(96, 168, 255), Color.rgb(160, 218, 255), f)
@@ -109,6 +137,7 @@ class CarAudioPainter(private val bands: Int) {
      */
     private fun hazeColor(style: Int): Int {
         if (!authentic) return withAlpha(tintBottom, 80)
+        if (light) return if (style == STYLE_STEREO) Color.argb(70, 60, 190, 220) else Color.argb(76, 90, 150, 250)
         return if (style == STYLE_STEREO) Color.argb(84, 20, 150, 180) else Color.argb(90, 40, 90, 235)
     }
 
@@ -243,7 +272,7 @@ class CarAudioPainter(private val bands: Int) {
                         // ステレオの段は二重線（上下の細い線が明るく、間は少し暗い）
                         if (style == STYLE_STEREO && k > 0) {
                             val u = (v - rowTop[k]) / (rowBot[k] - rowTop[k])
-                            if (u > 0.36f && u < 0.64f) c = mix(c, Color.rgb(10, 60, 80), 0.45f)
+                            if (u > 0.36f && u < 0.64f) c = if (light) mix(c, Color.WHITE, 0.55f) else mix(c, Color.rgb(10, 60, 80), 0.45f)
                         }
                         break
                     }
@@ -410,7 +439,11 @@ class CarAudioPainter(private val bands: Int) {
         placePatternTop(scale)
         litPaint.shader = lit
         hazePaint.color = hazeColor(STYLE_BLUE)
-        peakPaint.color = Color.rgb(228, 242, 255)
+        peakPaint.color = when {
+            !light -> Color.rgb(228, 242, 255)
+            authentic -> Color.rgb(22, 62, 158)
+            else -> lightPeak
+        }
         for (j in 0 until m) {
             val x = j * pitch + off
             val litRows = (disp[j] * rows + 0.001f).toInt().coerceIn(0, rows)
@@ -475,7 +508,11 @@ class CarAudioPainter(private val bands: Int) {
         placePatternTop(scale)
         litPaint.shader = lit
         hazePaint.color = hazeColor(STYLE_STEREO)
-        peakPaint.color = if (authentic) Color.rgb(88, 148, 255) else mix(tintTop, Color.WHITE, 0.35f)
+        peakPaint.color = when {
+            light -> if (authentic) Color.rgb(26, 72, 186) else lightPeak
+            authentic -> Color.rgb(88, 148, 255)
+            else -> mix(tintTop, Color.WHITE, 0.35f)
+        }
         for (j in 0 until m) {
             val x = j * pitch + off
             // 音が出ていない帯は床も消す（再生していないときに何も出さない）

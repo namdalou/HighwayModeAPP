@@ -39,7 +39,7 @@ import kotlin.concurrent.thread
 /**
  * スマホの画面の設定（ひとつの画面にまとめたもの）。下部のバーの［⋮］・ハイウェイ側の［設定］から開く。
  *
- * 上から: よく使う操作（再探索・一般道モード・終了）／画面の切り替え／ハイウェイの表示／スマホの画面／
+ * 上から: よく使う操作（再探索・一般道モード・終了）／画面の切り替え／画面のテーマ／ハイウェイの表示／ナビアプリの連携／スマホの画面／
  * 音楽（スペアナ）／音声案内／オービス／地図データ／Android Auto・電池／権限／その他。
  * 変えた設定はすぐ反映する（保存ボタンは無い）。スマホと車の画面の両方に効く。
  *
@@ -68,9 +68,10 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         AppSettings.apply(this)
+        AppTheme.applyTo(this)
+        super.onCreate(savedInstanceState)
         ScreenOptions.applyOrientation(this, prefs)
         ui = SettingsUi(this)
         build()
@@ -152,6 +153,25 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         }
         exitRow.enabled(prefs.autoSwitch)
 
+        // ---- 画面のテーマ（v2.29）
+        val th = ui.section(
+            c, "画面のテーマ",
+            "ライトは、白をもとにした淡いピンクと水色のグラデーションの画面です。ダークは、黒い画面です。" +
+                "車の画面を「自動」にすると、Android Auto の昼・夜の切り替わり（Android Auto の設定・車のライトなど）に合わせて変わります。"
+        )
+        ui.choiceRow(th, "スマホの画面", arrayOf("自動（端末のダークテーマに合わせる）", "ライト", "ダーク"), prefs.themePhone) {
+            prefs.themePhone = it
+            AppSettings.changed(this)
+            // この設定画面も、見ている場所のまま塗り替える
+            val before = AppTheme.light
+            AppTheme.refresh(this)
+            if (AppTheme.light != before) recreate()
+        }
+        ui.choiceRow(th, "車の画面（Android Auto）", arrayOf("自動（Android Auto の昼・夜に合わせる）", "ライト", "ダーク"), prefs.themeCar) {
+            prefs.themeCar = it
+            AppSettings.changed(this)
+        }
+
         // ---- ハイウェイの表示
         val hw = ui.section(c, "ハイウェイの表示")
         ui.choiceRow(hw, "表示の種類", arrayOf("大きく（3〜4 件）", "一覧（多く並べる）", "SA・PA だけ"), prefs.displayMode) {
@@ -175,6 +195,8 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
                 "（JCT で乗り換え先の路線へ、降りる IC より先は出しません）。" +
                 "案内をしているときだけ出します（ナビを始めていないときの通知では出しません）。" +
                 "Google マップのほか、次の案内（距離・曲がる方向）を通知に出すアプリ（Yahoo!カーナビ・moviLink・カーナビタイム・COCCHi など）に対応します。" +
+                "案内の更新がいちばん確実に届くのは、スマホの Google マップでナビを始めて、車の画面ではこのアプリだけを開く使い方です" +
+                "（車の画面で Google マップを開くと、このアプリに替えたあとの案内が届かないことがあります。そのときは「次の案内を待っています」と出ます）。" +
                 "通知へのアクセス（曲名と同じ許可）を使います。読み取った内容は端末の中だけで使い、保存・送信しません。"
         )
         ui.switchRow(nv, "音楽の画面にナビの案内を出す", "スペアナの上に、次に曲がる方向・距離・案内の文を出します（一般道でも）。押すとナビのアプリを開きます", prefs.navBanner) {
@@ -194,6 +216,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
                 !isListenerEnabled() -> "通知へのアクセスを許可すると使えます（下の「権限」）"
                 st != null && st.exitName != null -> "${st.exitName} で降ります（${st.source}）"
                 st != null && st.transferText != null -> "乗り換え: ${st.transferText}（${st.source}）"
+                NavNotifications.active && !NavNotifications.trusted && NavNotifications.following -> "次の案内を待っています（ナビのアプリから新しい案内が届いていません）"
                 NavNotifications.active -> "ナビの案内を受け取っています: ${NavNotifications.lastText?.take(40) ?: ""}"
                 else -> "Google マップなどでナビを始めると使えます"
             }
@@ -483,7 +506,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         val box = android.widget.CheckBox(this).apply {
             text = "渋滞情報の API キーも含める"
             isChecked = true
-            setTextColor(0xFFD0D6DE.toInt())
+            setTextColor(AppTheme.colors.body)
         }
         val col = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -492,7 +515,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             addView(android.widget.TextView(this@SettingsActivity).apply {
                 text = "API キーを含めたファイルは、ほかの人に渡さないでください（キーを使われると、利用の回数・料金が発生することがあります）。"
                 textSize = 12f
-                setTextColor(0xFF8D96A3.toInt())
+                setTextColor(AppTheme.colors.bodyDim)
                 setPadding(0, ui.dp(6), 0, 0)
             })
         }

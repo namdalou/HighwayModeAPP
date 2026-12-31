@@ -6,7 +6,9 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +31,7 @@ import com.example.highwaymode.engine.EngineHost
 import com.example.highwaymode.engine.RunDiagnostics
 import com.example.highwaymode.nav.NavNotifications
 import com.example.highwaymode.play.PlayFeatures
+import com.example.highwaymode.ui.AppTheme
 import com.example.highwaymode.ui.DevAccess
 import com.example.highwaymode.ui.DualView
 import com.example.highwaymode.ui.FacilityDetailDialog
@@ -37,6 +40,8 @@ import com.example.highwaymode.ui.ModeBarView
 import com.example.highwaymode.ui.ScreenOptions
 import com.example.highwaymode.ui.SettingsActivity
 import com.example.highwaymode.ui.SettingsDialogs
+import com.example.highwaymode.ui.SheetDrawable
+import com.example.spectrum.LightSheet
 import com.example.spectrum.MediaListenerService
 import com.example.spectrum.MediaTracker
 import com.example.spectrum.NowPlaying
@@ -59,8 +64,13 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
     private lateinit var bar: ModeBarView
     private lateinit var dual: DualView
     private lateinit var prefs: Prefs
+    /** 画面の根もと（ここの背景が画面全体の地。ステータスバーの下まで） */
+    private lateinit var root: LinearLayout
+    /** いま塗っているテーマ（ライトなら true。まだ塗っていなければ null） */
+    private var lightShown: Boolean? = null
 
     // 権限のボタン（足りないものだけ表示。Spectrum と同じく画面の下に並べる）
+    private lateinit var buttonRow: LinearLayout
     private lateinit var locBtn: Button
     private lateinit var micBtn: Button
     private lateinit var accessBtn: Button
@@ -71,12 +81,14 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = Prefs(this)
+        AppSettings.apply(this)
+        // ライト・ダークのどちらの見た目で作るか（v2.29）
+        AppTheme.applyTo(this)
         super.onCreate(savedInstanceState)
         // スマホの画面で開いているかを数える（Android Auto の切断後に常駐を止めるかどうかの判定に使う）
         AppPresence.install(this)
         NowPlaying.init(this)
-        prefs = Prefs(this)
-        AppSettings.apply(this)
         // 画面を消さない（設定。既定はいつも）・画面の向き
         ScreenOptions.applyKeepScreenOn(this, prefs, DualMode.highwayActive)
         ScreenOptions.applyOrientation(this, prefs)
@@ -101,24 +113,60 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
         bar.callbacks = this
         dual = DualView(this, player, panel, bar)
 
+        buttonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buildButtons()
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            applySystemBarPadding(this)
+            addView(dual, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(buttonRow, LinearLayout.LayoutParams(-1, -2))
+        }
+        setContentView(root)
+        updateTheme()
+    }
+
+    /**
+     * 画面をライト・ダークに塗り替える（v2.29）。開いている間に端末のダークテーマが変わったとき・設定を変えて戻ったときも、
+     * 画面を作り直さずにその場で替える（作り直すと、スペアナとハイウェイの一覧が一度消える）
+     */
+    private fun updateTheme() {
+        AppTheme.refresh(this)
+        val light = AppTheme.light
+        if (light == lightShown) return
+        if (lightShown != null) {
+            // 権限のボタンは端末の標準の部品なので、見た目（テーマ）を替えて作り直す
+            AppTheme.applyTo(this)
+            buildButtons()
+            updateButtons()
+        }
+        lightShown = light
+        // 地: ダークは黒（3 つの部品が、それぞれの地を塗る）。ライトは画面全体に 1 枚のシート（部品は地を塗らない）
+        dual.light = light
+        root.background = if (light) SheetDrawable() else ColorDrawable(Color.BLACK)
+        window.setBackgroundDrawable(ColorDrawable(if (light) LightSheet.BASE else getColor(R.color.window_background)))
+        AppTheme.applyBarIcons(this)
+    }
+
+    /** 端末のダークテーマの切り替え・スマホの回転など（マニフェストの configChanges のもの。画面は作り直されない） */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateTheme()
+    }
+
+    /** 権限のボタンを作る（[buttonRow] の中身を入れ替える） */
+    private fun buildButtons() {
         locBtn = smallButton("位置情報を許可（ハイウェイ用）") { requestRuntime(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
         micBtn = smallButton("マイクを許可（スペアナ用）") { requestRuntime(arrayOf(Manifest.permission.RECORD_AUDIO)) }
         accessBtn = smallButton("通知へのアクセスを許可（曲情報用）") { openNotificationAccess() }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            for (b in listOf(locBtn, micBtn, accessBtn)) addView(b, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            applySystemBarPadding(this)
-            addView(dual, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(row, LinearLayout.LayoutParams(-1, -2))
-        })
+        buttonRow.removeAllViews()
+        for (b in listOf(locBtn, micBtn, accessBtn)) buttonRow.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     override fun onStart() {
         super.onStart()
+        // 設定画面でテーマを変えて戻った・裏にいる間に端末のダークテーマが変わった
+        updateTheme()
+        AppTheme.applySplash(this)
         // 設定画面から戻ったとき、設定の変更を反映する
         panel.displayMode = prefs.displayMode
         panel.showCamerasInList = prefs.camerasInList
@@ -233,7 +281,7 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
             "・通知へのアクセス（あとで設定画面で許可）: 再生中の曲名・ジャケットと、カーナビのアプリの次の案内を読み取ります。\n\n" +
             "渋滞情報を使う設定にしたときだけ、前方の道路の位置を、選んだ渋滞情報の提供元へ送ります。" +
             "また、アプリに入っている地図データに無い地域を走るときは、その周りの地図を OpenStreetMap の公開サーバーから取得します（おおよその位置が伝わります）。"
-        disclosureDialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        disclosureDialog = AlertDialog.Builder(this, AppTheme.dialogTheme)
             .setTitle("このアプリが使う情報と権限")
             .setMessage(msg)
             .setPositiveButton("同意して続ける") { _, _ ->
@@ -271,7 +319,7 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
                 grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(permissions[i])
             }
             if (blocked) {
-                AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                AlertDialog.Builder(this, AppTheme.dialogTheme)
                     .setTitle("権限の設定")
                     .setMessage("確認の画面が出ない状態です。アプリの設定 →「権限」で許可してください。")
                     .setPositiveButton("設定を開く") { _, _ ->
@@ -357,7 +405,7 @@ class MainActivity : Activity(), HighwayPanelView.Callbacks, ModeBarView.Callbac
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (pm.isIgnoringBatteryOptimizations(packageName)) return
         prefs.backgroundHintShown = true
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, AppTheme.dialogTheme)
             .setTitle("Android Auto だけで使う場合")
             .setMessage(RunDiagnostics.GUIDE + "\n\n（あとから 設定 →「スマホを開かずに Android Auto で使う」でも確認できます）")
             .setPositiveButton(RunDiagnostics.Fix.BATTERY.label) { _, _ -> SettingsDialogs.openFix(this, RunDiagnostics.Fix.BATTERY) }

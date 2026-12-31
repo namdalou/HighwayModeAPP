@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.28.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.29.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -22,8 +22,8 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方（`dual/CarTouch`。v2.28）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
-| `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`）と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方（`dual/CarTouch`。v2.28）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
+| `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`、テーマごとの色 `ThemeColors`（v2.29））と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`ui/AppTheme`・`ui/HighwayColors`・`ui/SheetDrawable`（スマホの画面のテーマと色。v2.29）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）・`nav/PromptWatch`（ナビの音声案内が流れたことの検知。v2.29）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`car/CarTheme`（車の画面のテーマ。v2.29）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール |
 
 ファイル構成の詳細は README の「ファイル構成」。
@@ -44,6 +44,17 @@
   - 車の画面に描いている間は、スマホの音楽の画面を 30fps に下げる（`PlayerView.carScreenActive`。v2.21）。
   - 「すぐ描く」は `requestFrame()`（`frameRequests` を進めて予約し直す）。フレームの処理の最後で予約するときは、描いている間に依頼が来ていないか `frameRequests` で確かめる（二重に予約しない）。
   - 描くたびに `EngineHost.latest` を読みます（スマホと車で表示がずれないように）。
+- **画面のテーマ（ライト・ダーク。v2.29）**：利用者の指示「最新のテスト版の Android Auto で、ライトテーマとダークテーマが選べるようになった。従来のテーマをダークテーマとし、新たにライトテーマを。色は白ベースのピンクや水色などをグラデーションさせたような色。Android Auto の設定に合わせて、ライトの ON・OFF などでもテーマが変わるように」。並び・大きさ・動きは 2 つとも同じで、**色だけ**を替える。
+  - 設定：`Prefs.themePhone`・`themeCar`（`theme_phone`・`theme_car`。バックアップ・書き出しに入る）。番号は `ThemeChoice` の 0 自動・1 ライト・2 ダーク（変えない）。どちらも標準は自動。決め方は `ThemeChoice.light(設定, 夜か)`（夜か分からなければダーク）。
+  - **車の画面**（`car/CarTheme`）：自動は Android Auto が知らせる昼・夜。`HighwaySession.onCreateScreen` で画面を作る前に `CarContext.isDarkMode` を 1 回読み（`onConnected`）、あとは `Session.onCarConfigurationChanged` の知らせだけを使う（`onHostChanged`）。**`isDarkMode` を定期的に読み直さない**：この値は、このアプリの中の「車の画面の設定」に上書きされているだけなので、スマホの向きが変わるなどでスマホの側の設定が変わると、つながったときの値に戻る。`HighwaySession.onNewIntent` を使っていないのも同じ理由（そこで読み直さない）。昼・夜を何で決めるか（Android Auto の設定・車のライト・明るさのセンサー）は Android Auto と車しだいで、アプリから車のライトの状態を読む方法は無い。変わったら `DualCarScreen.themeListener` → `requestFrame` → `drawFrame` の先頭の `applyTheme`（音楽・ハイウェイ・下のバーの色を替え、記録を描き直す。テンプレートは作り直さない）。
+  - 右上のボタン・一覧の絵（白 1 色の絵）は `CarTemplates.icon`（`setTint(CarColor.DEFAULT)`）で、色を Android Auto にまかせる。色を決めずに出すと、ライトの地で白い絵が見えなくなるおそれがある。**新しいボタンの絵もこれを使う**。
+  - **スマホの画面**（`ui/AppTheme`）：自動は端末のダークテーマの設定（Android 9 以前は設定が無いのでダーク）。`applyTo` は `AppSettings.apply` のあと・`super.onCreate` の前に呼ぶ。`MainActivity` は `configChanges` に `uiMode` があり、作り直さずに `updateTheme` でその場で塗り替える。ほかの画面は作り直される。起動画面は `Theme.HighwayMode`（夜でないときは `values-notnight-v29`）と `applySplash`（Android 12 以降）。**スタイルの名前 `Theme.HighwayMode`・`.Light`・`.Dark` は変えない**（Android が起動画面のテーマを名前で覚えている）。
+  - **色は、DARK と LIGHT の組で持つ**：`PanelColors`・`BarColors`（`ui/HighwayColors`）、`MusicColors`（`spectrum/ThemeColors`）、`UiColors`（`ui/AppTheme`。設定画面・ダイアログ）。**色を足すときは両方に入れ、描くコードに色を直接書かない**。DARK の値は v2.28 と同じ（変えると、これまでの見た目が変わる）。
+  - **ライトでは、部品（`PlayerRenderer`・`PanelRenderer`・`ModeBarRenderer`）は自分の地を塗らない**：持ち主（`DualCarScreen.drawFrame`、スマホは画面の根もとの背景 `SheetDrawable`）が、画面全体に 1 枚の `LightSheet`（左上の淡いピンク → 白 → 右下の淡い水色）を先に塗る（区画ごとに塗ると、境目でグラデーションがとぎれる）。ダークは今までどおり部品が塗る。描く場所を増やすときは、先に地を塗ること（塗らないと前のフレームが残る）。自動の切替のフェードは、ライトでは白。
+  - スペアナの色（`color/LightTones`）：明るい地では上ほど濃くする（ダークと上下が逆）。`soft`（バーの下）・`deep`（バーの上・線）・`accent`（再生ボタン）・`peak` は、選んだ色の色合いのまま、明るさと鮮やかさだけを合わせる（白黒は青みのある灰色）。毎フレーム計算しない（色が変わったときだけ）。「グラデーション」は `ColorFlow` のライト用の輪（`LIGHT_STOPS`・`lightTops`・`lightBottoms`）。アナログメーターの文字盤・ナビの緑の帯・IC などの札・渋滞の赤は、2 つのテーマで同じ。もっと濃く・淡くと言われたら `LightTones` の `soft`・`deep` の範囲と `ColorFlow.LIGHT_STOPS`、地の色は `LightSheet`。見やすさの下限は `LightThemeTest`。
+  - 車のメニューの 3 行目は「スペアナの表示・テーマ」、`CarSpectrumScreen` の 1 段目の 5 行目が「画面のテーマ（押すたびに切り替え）」（題名は変えず、説明に「いま: ○ → 次: △」）。昼・夜の知らせで一覧の見本の絵も替える（`HighwaySession` が、開いているときだけ `invalidate`）。
+  - 確かめ方：作業用フォルダのまねた車（下の「画面のタッチ」）に昼・夜の知らせを足し、つないだとき・走行中・続けて何度も・設定で固定・スマホの向き・つなぎ直しで、正しいテーマで描くか、前の色が残らないかを見た。ダークは v2.28 と 1,686 枚で違い 0。
+  - 確認用：「車の画面の表示範囲（確認用）」の「テーマ」の行（`CarTheme.report`：設定・Android Auto の知らせ・変わった回数と時刻・いまの読み取り）。
 - **右上のボタン（ActionStrip）**：`NavigationTemplate` では必須（1 つは必ず要る）。出し入れは Android Auto 側が行い、約 10 秒操作が無いと隠れます（アプリから時間は変えられない）。
   - **v2.18 から最小限**：利用者の指示「右上のボタンのうち、メニュー・画面切替など、ほかに出ているボタンと重複しているものは不要。それ以外も必要最小限に」（v2.17 の 1.8.0-rc01 への更新で、利用者の車でもボタンが出るようになった。800×480 では文字つきの 4 つ［画面切替］［施設］［オービス登録］［メニュー］が上の幅の 85% を占め、2 画面の音楽側の曲名を隠していた）。組み合わせは `DualCarScreen.StripKind`：画面のタップが一度でも届いた車（v2.28 から車の画面ごとに `LocalState.carTouchSeen`。下の「画面のタッチ」。v2.27 までは全部の車で 1 つの `Prefs.carTouch`）は**アイコンだけ 1 つ**（`iconAction`）＝高速道路（`DualMode.highwayActive`）では［オービス登録］（`ic_car_camera`）、外では［スペアナの表示］（`ic_car_spectrum`。`CarSpectrumScreen` を開く。高速道路の外ではオービスは使われないため）。タップが一度も届いていない車（タッチのできない車・ダイヤル操作の車。下部バーを押せない）は、［画面切替］［オービス登録（アイコン）］［メニュー（アイコン）］／［ハイウェイ表示］［メニュー（アイコン）］（v2.28。v2.27 までは文字のボタン 4 つで、［施設］もあった）。そのため、更新後の最初の接続では、画面に触れるまで前のボタンが出る（触れると `invalidate()` で 1 つになる）。「施設」（`FacilityListScreen`）は車のメニューの 1 行目に移した（下の「車のメニュー」）。幅の見積もり（`stripWidthEstimate`）は、アイコン 1 つ 72dp・［画面切替］170dp・［ハイウェイ表示］242dp。確認用の「車の画面の表示範囲（確認用）」に、いまの組み合わせを出す。
   - **画面のタッチ（v2.28。判断は `core/dual/CarTouch`）**：利用者の報告「この画面サイズの車で、下の［音楽］［2画面］［ハイウェイ］が反応しない」。Android Auto は、テンプレートの「地図の操作」のボタン（`setMapActionStrip`）に `Action.PAN` を入れたアプリにだけ画面のタッチを知らせる決まり（[interact-map](https://developer.android.com/training/cars/apps/library/interact-map)。タップは `onClick`、ダブルタップは `onScale` の 2 倍）で、v2.27 までは入れていなかった（それでも知らせる車と、知らせない車がある）。あわせて、タップが届いた記録が全部の車で 1 つだったので、届かない車でも右上の［画面切替］が出ず、切り替える方法が無かった。いまは:
@@ -56,10 +67,10 @@
   - 画面は常に上端から描きます。ボタンが出ている間（`onVisibleAreaChanged` の top > 0）だけ、施設一覧の列を下へずらします。
   - **隠れても表示範囲を戻してこない車がある**（v2.3 で一覧が下がったままになった）。v2.4 から `stripShownAt`（画面の表示・`onGetTemplate`・タップ・ボタン・上端が下がった通知で更新）から `STRIP_HIDE_MS`（10 秒）たったら、通知が無くても隠れたとみなして戻します。ずらす量は `animateShift` でなめらかに変えます（`PanelRenderer.topRightReserveH`）。
   - `invalidate()` はボタンの組み合わせが変わるときだけ呼んでください（呼ぶたびにボタンが出直すため）。
-- **車のメニュー（`CarMenuScreen`）と、スペアナの表示を選ぶ画面（v2.14、`CarSpectrumScreen`）**：一覧は走行中に出せる 6 件まで。メニューは「前方の施設の一覧・ハイウェイの表示・スペアナの表示・再探索・一般道モード・自動切替」の 6 件で（v2.18 で 1 行目を「画面の切替」から「前方の施設の一覧」に替えた。画面の切替は下部バー、タッチできない車は右上の［画面切替］で重複するため）、「終了」は v2.14 から右上の電源のボタン（`ic_car_exit`。この画面の右上のボタンは 2 つまで・文字を出せるのは 1 つまでなので、アイコンだけ）。
+- **車のメニュー（`CarMenuScreen`）と、スペアナの表示を選ぶ画面（v2.14、`CarSpectrumScreen`）**：一覧は走行中に出せる 6 件まで。メニューは「前方の施設の一覧・ハイウェイの表示・スペアナの表示・テーマ（v2.29）・再探索・一般道モード・自動切替」の 6 件で（v2.18 で 1 行目を「画面の切替」から「前方の施設の一覧」に替えた。画面の切替は下部バー、タッチできない車は右上の［画面切替］で重複するため）、「終了」は v2.14 から右上の電源のボタン（`ic_car_exit`。この画面の右上のボタンは 2 つまで・文字を出せるのは 1 つまでなので、アイコンだけ）。
   - **車の画面の決まり（v2.15。`car/CarTemplates` の先頭に全部書いてある。破ると「予期せぬエラーが発生したため終了します」で落とされる）**：①画面は最初の画面（NavigationTemplate）から 5 段まで・**5 段目は一覧（ListTemplate）にできない**、②同じ画面の中身を変えるのも 1 段と数えられる（数えられない「更新」は、一覧なら題名・行の数・各行の題名が同じとき）、③一覧・詳細の右上のボタンは 2 つまで・**文字は 1 つだけ**、④題名は空にできない、⑤画面を作る処理・押したときの処理の例外はアプリごと落ちる。画面は `CarTemplates.safe { }`・`CarTemplates.click { }` で包み、行の数・題名が変わる内容に替えるときは `CarTemplates.reopenLater`（最初の画面に戻してから開き直す）。日本メーカーの車は、段の数の制限をゆるめる仕組み（Adaptive task limits）が使えない。
   - v2.14 は「照明の色を選ぶ」（メニュー → スペアナの表示 → アナログメーター → 色の一覧）が 5 段目の一覧になって落ちた。いまは一覧を開かず、**行を押すたびに照明の色が切り替わる**（題名は「照明の色（押すたびに切り替え）」のまま、説明に「いま: ○ → 次: △」）。メニューの「一般道モード」「自動切替」は `Toggle`。施設一覧（`FacilityListScreen`）は開いたときの行の並び・題名のまま説明だけ更新し、SA/PA の切り替えは `reopenLater`。動作状態（`RunStatusScreen`）も並びを固定。
-  - `CarSpectrumScreen` は 2 段：1 段目「LED バー（標準）」「カーオーディオ（3 種類）」「アナログメーター（2 種類）」「バー・曲線・ドット（4 種類）」、2 段目にそれぞれの種類（アナログメーターは「照明の色（押すたびに切り替え）」と「メーターを 1 つにする」（`Toggle`）も）。選んだら `popToRoot()` で音楽の画面に戻る。行の絵は `drawDemo` の止まった 1 枚（144×90 画素。`oneMeter` でメーターは 1 つを大きく）を `IconCompat.createWithBitmap` で付ける（`SpectrumStyle.version` が変わったら作り直す）。
+  - `CarSpectrumScreen` は 2 段：1 段目「LED バー（標準）」「カーオーディオ（3 種類）」「アナログメーター（2 種類）」「バー・曲線・ドット（4 種類）」「画面のテーマ（押すたびに切り替え）」（v2.29）、2 段目にそれぞれの種類（アナログメーターは「照明の色（押すたびに切り替え）」と「メーターを 1 つにする」（`Toggle`）も）。選んだら `popToRoot()` で音楽の画面に戻る。行の絵は `drawDemo` の止まった 1 枚（144×90 画素。`oneMeter` でメーターは 1 つを大きく）を `IconCompat.createWithBitmap` で付ける（`SpectrumStyle.version` が変わったら作り直す）。
   - **一覧の行の題名を `invalidate()` で書き換えない**（Android Auto では、題名が変わると「新しい画面」と数えられ、続けて出せる画面の数に限りがある）。状態はスイッチ（`Toggle`）か、別の一覧で選んで戻る形にする。
   - **下げる量（v2.6.1）**：利用者の車では、Android Auto が知らせる表示範囲の上端（`onVisibleAreaChanged` の top）がボタンの下端より小さく、v2.6 までは一覧がボタンに重なった。表示範囲の上端・安定した範囲の上端（`onStableAreaChanged`）・見積もり（`STRIP_BOTTOM_DP` = 80dp × 密度）の最大まで下げる。設定 `Prefs.stripExtra`（0/16/32dp を足す）で増やせる。実際の値は開発者向け設定の「車の画面の表示範囲（確認用）」（`DualCarScreen.areaInfo`）で見られるので、報告があればそれをもとに見積もりを直す。
 - **スペアナ**：`Visualizer` を使用（v2.15 から、FFT ではなく波形 `getWaveForm` を読む。下の「解析（v2.15）」）。
@@ -136,7 +147,7 @@
   - `EngineHost.setNavInstruction` → `HighwayEngine.setNavInstruction`。案内の文が変わったら前方経路を作り直し、`buildRoute` で `NavGuide.plan`（JCT の乗り換え先を `NavForkChooser` で選び直す）→ `NavGuide.match`（降りる IC）。降りる IC より先の施設は一覧に出しません。結果は `FacilityView.navExit` / `navNote` と `HighwaySnapshot.nav`（`NavView`）。
   - 照合は文を解釈せず、前方経路の施設名・分岐の先の道路名と路線番号・ランプの行き先が案内の文に含まれるかで決めます（言い回しの違いに強くするため）。通知の実際の形は実機で未確認なので、開発者向け設定の「ナビアプリの連携（確認用）」（v2.16 で名前を変更）で受け取った文字（部品の名前つき）を見てもらい、合わない言い回しがあれば `NavText` / `NavGuide` を直してください。
   - **Android Auto の画面で案内しているとき（v2.23）**：利用者の報告「スマホで案内しているときは出るが、Android Auto の画面の Google マップで案内しているときは出ない」。車の画面で案内しているとき、スマホには「運転モード」などの実行中の通知が出たままで、次の案内は別の通知（車の画面に出す案内の通知など）で届くことがある、と考えて、①読む通知を「知っているナビのアプリ（`APPS`）・Android Auto（`AUTO_PKG` = `com.google.android.projection.gearhead`）・種類が `CATEGORY_NAVIGATION`」の**実行中でないものにも**広げた（実行中でない通知と Android Auto の通知は、距離と `NavText.hasManeuver` の両方があるときだけ案内）、②`texts` で入れ子の Bundle（`androidx.car.app.EXTENSIONS` の `content_title`・`content_text`（Car App Library の CarAppExtender。Android Auto のナビのアプリは、ほかのアプリが前にあるとき案内をこの形の通知で出す決まり）、`android.car.EXTENSIONS`、`android.wearable.EXTENSIONS` のページ）を 3 段までたどり（`nested`。名前は「car:content_title」「wear:page:title」。`TEXT_KEYS`・`SKIP_KEYS` で文字らしい項目だけ）、`tickerText`・`headsUpContentView`、ほかに文字が無いときだけ `publicVersion` も読む。`NavText.isTitle` は「:title」「content_title」で終わる名前も題名として距離を読む、③案内の通知が消えても `CLEAR_AFTER_MS`（6 秒）待ってから消す、④確認用に最近の通知 15 件（`recentReport`。時刻・アプリ・実行中か・種類・チャンネル・番号・判定・部品）。**Google マップが車の画面で案内しているときにスマホへ何を出すかは未確認**。まだ出ないと言われたら、案内中の「最近受け取ったナビの通知（15 件）」のコピーをもらう（通知に案内が無ければ、通知からは読めない）。`APPS` に HERE WeGo・Sygic・TomTom GO・OsmAnd・Magic Earth を足した。
-  - **案内を出し続ける（v2.23.2）**：利用者の実機の記録で、Android Auto で Google マップが案内しているとき、このアプリに切り替えるとスマホに案内の通知（title「東に進む」・subText「20:56 着」・`car:text`「0 m」・`car:sub_text`「到着時刻: 20:56」）が一度出て数秒で消えると分かった（v2.23 は消えて 6 秒後に帯を消していた・読み取り待ちのうちに消えた通知は捨てていた）。いまは:
+  - **案内を出し続ける（v2.23.2）**：利用者の実機の記録で、Android Auto で Google マップが案内しているとき、このアプリに切り替えるとスマホに案内の通知（title「東に進む」・subText「20:56 着」・`car:text`「0 m」・`car:sub_text`「到着時刻: 20:56」）が一度出て数秒で消えると分かった（v2.23 は消えて 6 秒後に帯を消していた・読み取り待ちのうちに消えた通知は捨てていた）。いまは（判断は v2.29 で `core/route/NavSession` に移した。下の「案内の更新に付いていく」）:
     - `onRemoved` は読み取り待ちの通知を捨てず（`removedWhilePending`）、読んでから `handleRemoved`。
     - 案内中の通知が消えた・案内でない内容に変わったとき、`EngineHost.carConnected` か、その通知が実行中でない・`car:` の部品つき（`activeTransient`）なら `startHold`（`held`）。それ以外（スマホだけ）は `scheduleClear`（6 秒）。
     - 出し続けている間は `tick`（1 秒ごと）で `EngineHost.latest.speedKmh` を足して `traveledM` を増やし、帯の距離を減らす（10m 単位）。案内地点を `PASSED_M`（150m）過ぎた・距離の無い案内のまま `NO_DIST_STALE_M`（800m）走ったら、エンジンの経路合わせから外す（`staleNoted`）。帯は v2.23.2 では「案内中・HH:mm 着」だったが、v2.24 から道なりの表示（下の「案内地点を過ぎたあと」）。
@@ -152,6 +163,17 @@
     - 残りの距離を減らす車の速さは、`EngineHost.latest` が 10 秒以内（`SNAPSHOT_FRESH_MS`。`wallTimeMs` で判断）のときだけ（`latest` はエンジンが止まっても残るので、v2.23.2 までは古い速さで減らし続けることがあった）。
     - 確認用: 「最後に受け取ったナビの通知」の「ナビ中」に、道なりの表示を出しているか（`following`・`followText`）。記録（30 件）の判断に「案内地点を過ぎました（次の案内が来るまで「…」を出します）」。テストは `NavFollowTest`。
     - 一般道で次に曲がる場所までの距離は、通知が来ない限り分からない（地図データは高速道路と主要バイパスだけ）。
+  - **案内の更新に付いていく（v2.29。`core/route/NavSession`）**：利用者の報告「Google マップで案内中、このアプリの案内が『○○km 直進』『○○:○○ 到着』と出ているとき、Google マップ側で案内が更新されても、このアプリの表示が変わらない」。考えられる原因は、①届いた案内を「案内ではない」と判定して前の案内を出し続けた、②通知の受け取り（`NotificationListenerService`）が切れた・取りこぼしたのに気づかない、③Google マップが、このアプリを前に出している間、次の案内を通知に出さない（海外の利用者からも「最初の案内しか出ない」という報告がある）。**どれだったかは実機でしか分からない**。③のときは次の案内を知る方法が無い（車の画面の中身・ユーザー補助・ログの読み取りは使わない）。いまは:
+    - 上の「案内を出し続ける」「案内地点を過ぎたあと」の判断は、`NavNotifications` から `NavSession`（JVM でテストできる。時刻は呼ぶ側が渡す）に移した。名前の対応: `startHold` → `hold`、`scheduleClear` → `clearSoon`、`checkHold` → `endOfHold`、`activeTransient` → `transient`。定数もここにある。`NavNotifications` は、通知の文字を集める・読みに行く・帯とエンジンに渡す（`publish`）だけ。
+    - **案内中のアプリの新しい案内は、知らない言い回しでも使う**（`judge` の `current`）。距離だけの更新は、いまの案内の続き（残りの距離＋`SAME_STEP_M` 80m 以内）なら文をそのまま、違えば「次の案内」。到着予定だけの更新（`PARTIAL`）も取り込む。渋滞・取締りなどのお知らせ（`NavText.isAlert`）は、案内の通知そのものに添えられたときを除いて使わない。前から出ている通知（「運転モード」など）・読み済みの通知で、いまの案内を替えない（`postedMs`）。
+    - **いま出ている通知を自分でも読みに行く**（`NavNotifications.poll`。`MediaListenerService.activeOf` が、番号の一覧で選んだナビのアプリの分だけを取り寄せる）：案内中だけ、次の案内を待っている間 3 秒・車につないで案内中 5 秒・ほか 15 秒ごと。このアプリが車の画面の前に出たとき（`onCarScreenShown`）と、ナビの音声案内が流れたとき（`PromptWatch`）は、続けて 5 回（10 秒まで）。受け取りが切れていたら `requestRebind`（30 秒に 1 回まで）、つながり直したら出ている通知を全部読み直す。
+    - **案内が進んだのに届いていないと分かったら「道なり」と言わない**（`trusted`）：道なりの表示を出している間に、ナビの音声案内が流れて 4 秒たった・60m 以内に 65° 以上曲がった・高速道路を降りたのに、新しい案内が届かなければ false。帯は `NavFollow.banner(trusted = false)`：高速道路は「この先 ○○IC」と距離、ほかは「次の案内を待っています」と小さく「20:56 着・Google マップを開くと更新」（`Guidance.sub`・`ARROW_INFO` の 3 つの点）。車の画面を切り替えてから 15 秒（`FRONT_MS`）より後に新しい案内が届いたら true に戻す（切り替えた直後の案内は、いつも届くので数えない）。車とつながるたびに true から始める。
+    - `PromptWatch` は `AudioManager.AudioPlaybackCallback` で、「ナビの案内」（`USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`）の音が鳴り始めたことだけを見る（録音しない・権限なし。自分の音声案内は `AlertManager.spokeWithin` で除く）。車につないで案内中だけ動かす。
+    - 「実行中」の案内の通知の更新が 20 秒（`SILENT_MS`）止まったまま案内地点を過ぎたときも、道なりの表示にする。
+    - Android 16 からの「ライブ アップデート」の短い文字（`android.shortCriticalText`）も、距離なら使う。
+    - 確認用：「最後に受け取ったナビの通知」に、つないでから届いた案内・ナビの音声案内・届かなかった回数と、通知の受け取りの状態。30 件の記録に「出ている通知を読みに行って見つけました」「…のに、新しい案内の通知が届いていません」「通知の受け取りが切れました」。**まだ変わらないと言われたら、その場面のコピーをもらう**：届いた案内の数が増えていないなら③（Google マップが出していない）、「案内ではない」と判定された通知があれば `NavText` の言葉を足す。
+    - 利用者に案内する確実な使い方：スマホの Google マップでナビを始めて、車の画面では Google マップを開かずにこのアプリだけを開く（「実行中」の案内の通知が数秒ごとに出し直される。利用者の実機で確認）。
+    - テストは `NavSessionTest`（14 件）。`NavNotifications` は作業用フォルダで、通知のまねを流して確かめた。
   - このアプリは Android Auto の `NavigationManager.navigationStarted()` を呼びません（呼ぶと、ナビ中のほかのアプリ（Google マップ）のナビが止められる可能性がある）。ナビ連携のため、今後も呼ばないでください。
   - **音楽の画面の案内の帯（v2.6）**：`NavNotifications` が読んだ案内を `com.example.spectrum.Guidance` に入れ（`Prefs.navBanner`。経路合わせ `Prefs.navSync` とは別にオン・オフ）、`PlayerRenderer` がスペアナの区画の上を帯にして描きます（`guideSplit`・`drawGuidance`。一般道でも、スマホ・車の両方）。矢印は通知の大きなアイコン（1 色の図形なら白くする `maneuverIcon`）、無ければ案内の文から `Guidance.arrowFor` で推定して描く。帯のタップはスマホだけ、案内を出しているナビのアプリを開く（`PlayerView.onGuideTap` → `NavNotifications.openNavApp`）。`NavNotifications.install` はエンジンの起動・`MainActivity`・`HighwayCarAppService` のどこから呼んでもよい（エンジンが動いていなくても帯を出すため）。
 - **再生位置のバー（v2.14）**：スマホはバーに触れたら指に合わせて動かし（`PlayerView` → `PlayerRenderer.isSeekAt` / `scrubTo` / `endScrub`。動かしている間は丸いつまみと、上に移る先の時刻の吹き出し）、離した位置へ `NowPlaying.seekToFraction`。v2.13 までは離したときだけ位置が変わっていた。`seekToFraction` は移る先（`pendingSeekMs`）を覚え、音楽アプリが新しい位置を知らせる（`PlaybackState.lastPositionUpdateTime` が新しくなる）まで最大 2 秒はその位置を表示する（一瞬前の位置に戻って見えないように）。車の画面はタップで移る（引きずりの開始位置が分からないため）。
@@ -213,7 +235,7 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.28.0 時点で 166 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.29.0 時点で 188 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
@@ -260,9 +282,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.28.0 時点）
+## 実機で未確認の点（v2.29.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.29 で入れたもの:
+
+- 車の画面のテーマ: 新しい Android Auto（18.3 のベータ。クイック設定でライト・ダークを選べる）の切り替えが、アプリへの昼・夜の知らせ（`isDarkMode`・`onCarConfigurationChanged`）になるか。Android Auto の前からの設定「マップの昼・夜モード」にだけ従う可能性もある。車のライトの点灯・消灯で変わるか（車と Android Auto しだい）。変わらなければ、「車の画面の表示範囲（確認用）」の「テーマ」の行のコピーをもらう（「変わった回数」が 0 なら、知らせが来ていない）。
+- ライトテーマの見え方: 実際の車の画面（明るい所・夜）で、文字・スペアナ・案内の帯が見やすいか。ピンク・水色の濃さ。右上のボタンの絵の色（Android Auto のライト・ダークの両方で見えるか）。ジャケットに重なったスペアナ（2 画面）。スマホの画面が「自動」でライトに変わったことの受け止め。
+- ナビの帯: Android Auto で Google マップが案内しているとき、案内が進んだら帯が変わるか。変わらなければ「最近受け取ったナビの通知（30 件）」と「最後に受け取ったナビの通知」のコピーをもらう（見方は「案内の更新に付いていく（v2.29）」）。ナビの音声案内を「ナビの案内」の音として見つけられるか（「音声案内 ○ 回」が増えるか）。「次の案内を待っています」が、案内が届いているのに出ることがないか。
 
 v2.28 で入れたもの:
 
@@ -275,7 +303,7 @@ v2.27 で入れたもの:
 
 - 車速の推定: 利用者のスマホ・車・置き方で、**タイヤの回転の振動が見つかるか**（「位置と速度（確認用）」の「見つかりました（周長 …）」。確かめたのは公開の記録の 2 車種だけ）。長いトンネルを出たときの「前回の途切れ」の差。センサーが約 50 回/秒で届くか・抜けが無いか（電池の節約・メーカーの制限で間引かれることがある）。Android Auto で車速信号が届く車では、今までどおり車速信号が使われるか。トンネルの中の渋滞・停車で 0km/h になるか。ポケットや、ぐらつく置き方のとき（振動が見えないか、置き直しとみなして覚え直しを続けないか）。
 - 補正しないジャイロ（`TYPE_GYROSCOPE_UNCALIBRATED`）に替えたことで、方位・停車の判定が今までどおりか（値の補正は同じになるようにしてある）。
-- 地図データの元データの取得: 定期実行（毎週月曜 3:17。次は 2026-12-28）で成功するか。遅い・切れるときの切り替えは、まねたサーバーでしか確かめていない。
+- 地図データの元データの取得: 2026-12-28（月曜）の定期実行は成功した（Geofabrik から 2.6GB を 3 分。`hwdb-20261228` を公開、差分ファイル 4 つ。12/21 版から 1.4 MB）。遅い・切れるときの切り替えは、まねたサーバーでしか確かめていない。
 
 v2.26 で入れたもの:
 

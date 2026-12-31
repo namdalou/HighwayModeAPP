@@ -26,10 +26,8 @@ import androidx.car.app.SurfaceContainer
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
-import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
-import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.example.highwaymode.CrashLog
@@ -49,7 +47,10 @@ import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.dual.DualMode
 import com.example.highwaymode.dual.ModeBarRenderer
 import com.example.highwaymode.engine.EngineHost
+import com.example.highwaymode.nav.NavNotifications
+import com.example.highwaymode.ui.BarColors
 import com.example.highwaymode.ui.PanelRenderer
+import com.example.spectrum.LightSheet
 import com.example.spectrum.MediaTracker
 import com.example.spectrum.NowPlaying
 import com.example.spectrum.PlayerRenderer
@@ -177,6 +178,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         private const val REPEAT_SKIP = 100
         /** 車の画面を出してから、メニューの見本の絵を作り始めるまで（起動直後の描画と重ならないように） */
         private const val PREWARM_DELAY_MS = 8000L
+        /** 音楽とハイウェイの区切り線（ダークテーマ。ライトは [BarColors.LIGHT] の線の色） */
+        private val DARK_DIVIDER = Color.rgb(24, 38, 50)
 
         /**
          * 右上のボタンの下端の見積もり [dp]（上の余白 12 ＋ ボタン 60 ＋ 一覧との間 8）。
@@ -215,8 +218,12 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         menuAsLines = true
         idleHint = "高速道路に入ると自動で 2 画面になります"
     }
-    private val dividerPaint = Paint().apply { color = Color.rgb(24, 38, 50) }
+    private val dividerPaint = Paint().apply { color = DARK_DIVIDER }
     private val fadePaint = Paint()
+    /** ライトテーマの地（画面全体で 1 枚のシート。v2.29） */
+    private val sheet = LightSheet.Painter()
+    /** いま描いているテーマ（描画スレッド。[CarTheme.light] が変わったら [applyTheme]） */
+    private var lightShown = false
 
     // ---- 描画面（描画スレッドとメインスレッドで共有）
     @Volatile private var surface: Surface? = null
@@ -456,6 +463,9 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         }
     }
 
+    /** ライト・ダークが変わった（Android Auto の昼・夜の知らせ、設定）: 次の予定を待たずに、すぐ塗り替える（v2.29） */
+    private val themeListener: () -> Unit = { requestFrame() }
+
     /** 最後に読んだ設定の版（スマホの設定画面で変えたら読み直す） */
     private var settingsVersion = AppSettings.version
     /** 右上のボタンが出たときに一覧を下げる量に足す分 [dp]（設定。0 / 16 / 32） */
@@ -489,6 +499,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 carContext.getCarService(AppManager::class.java).setSurfaceCallback(this@DualCarScreen)
                 DualMode.attach(carContext)
                 DualMode.addListener(this@DualCarScreen)
+                CarTheme.listen(themeListener)
                 onReady()
             }
 
@@ -499,6 +510,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 stripTouched()
                 EngineHost.addListener(snapshotListener)
                 EngineHost.latest?.let { snap = it }
+                // ほかのアプリ（Google マップなど）からこの画面に替わった: ナビのアプリは、このとき、いまの案内を通知で出す（v2.29）
+                NavNotifications.onCarScreenShown(carContext)
             }
 
             override fun onResume(owner: LifecycleOwner) {
@@ -513,6 +526,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
 
             override fun onDestroy(owner: LifecycleOwner) {
                 stopDrawing()
+                CarTheme.unlisten(themeListener)
                 DualMode.removeListener(this@DualCarScreen)
                 DualMode.detach()
                 try {
@@ -620,14 +634,14 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     private fun action(title: String, icon: Int, onClick: () -> Unit): Action =
         Action.Builder()
             .setTitle(title)
-            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
+            .setIcon(CarTemplates.icon(carContext, icon))
             .setOnClickListener(actionClick(onClick))
             .build()
 
     /** アイコンだけのボタン（v2.18。文字のボタンより小さく、画面を隠さない） */
     private fun iconAction(icon: Int, onClick: () -> Unit): Action =
         Action.Builder()
-            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
+            .setIcon(CarTemplates.icon(carContext, icon))
             .setOnClickListener(actionClick(onClick))
             .build()
 
@@ -1053,12 +1067,28 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     // ================================================================== 1 フレーム（描画スレッド）
 
     /**
+     * テーマが変わった（描画スレッド。v2.29）: 3 つの部品の色を替え、ハイウェイ側と下のバーの記録を、このフレームで描き直す
+     * （ハイウェイ側を別のスレッドで描き直している最中の記録は、前の色なので使わない。[drawPanel] が世代を進める）
+     */
+    private fun applyTheme(light: Boolean) {
+        lightShown = light
+        music.light = light
+        bar.light = light
+        synchronized(panelLock) { panel.light = light }
+        dividerPaint.color = if (light) BarColors.LIGHT.edge else DARK_DIVIDER
+        panelInvalid = true
+        barNextAt = 0L
+    }
+
+    /**
      * @param targetNs 画面へ出す予定の時刻 [ns]（0 なら描けたらすぐ出す）
      * @return 次のフレームまでの時間 [ms]
      */
     private fun drawFrame(targetNs: Long): Double {
         val s = surface ?: return IDLE_FRAME_MS
         if (!s.isValid || width <= 0 || height <= 0) return IDLE_FRAME_MS
+        val light = CarTheme.light
+        if (light != lightShown) applyTheme(light)
         val w = width.toFloat()
         val h = height.toFloat()
         // 上下は画面いっぱいに描く。左右は Android Auto の表示範囲（横に並ぶカードなど、いつも出ているもの）に合わせる
@@ -1133,6 +1163,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 "安定した範囲 ${if (sCopy.isEmpty) "（知らせなし）" else "${sCopy.left},${sCopy.top},${sCopy.right},${sCopy.bottom}"}\n" +
                 "ボタン ${if (stripUp) "表示中" else "隠れている"}・一覧を下げる量 ${targetH.toInt()}px（見積もり ${stripBottomEstimate().toInt()}px）\n" +
                 "右上のボタン ${stripLabel(templateStrip)}\n" +
+                CarTheme.report(carContext) + "\n" +
                 touchReport() + "\n" +
                 statText
         }
@@ -1156,14 +1187,16 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         val fadeMs = if (DualMode.changedByUser) 0L else AUTO_FADE_MS
         val sinceChange = now - DualMode.changedAtMs
         try {
-            canvas.drawColor(Color.BLACK)
+            // 地: ダークは黒（3 つの部品が、それぞれの地を塗る）。ライトは画面全体に 1 枚のシート（部品は地を塗らない）
+            if (light) sheet.draw(canvas, w, h) else canvas.drawColor(Color.BLACK)
             f.music?.let { m -> music.draw(canvas, m.l.toInt(), m.t.toInt(), m.w.toInt(), m.h.toInt()) }
             f.highway?.let { hb -> drawPanel(canvas, hb, now) }
             f.divider?.let { d -> canvas.drawRect(d.l, d.t, d.r, d.b, dividerPaint) }
             f.bar?.let { b -> drawBar(canvas, b, layout, now) }
             if (sinceChange in 0 until fadeMs) {
                 val x = 1f - sinceChange.toFloat() / fadeMs
-                fadePaint.color = Color.argb((x * x * AUTO_FADE_ALPHA).toInt(), 0, 0, 0)
+                val a = (x * x * AUTO_FADE_ALPHA).toInt()
+                fadePaint.color = if (light) Color.argb(a, 255, 255, 255) else Color.argb(a, 0, 0, 0)
                 canvas.drawRect(0f, 0f, w, h, fadePaint)
             }
         } finally {

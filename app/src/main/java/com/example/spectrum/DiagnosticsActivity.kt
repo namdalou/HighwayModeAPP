@@ -13,6 +13,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.example.highwaymode.data.AppSettings
+import com.example.highwaymode.ui.AppTheme
 
 /**
  * 曲情報がどこから取れるかを確認する画面。
@@ -27,13 +29,15 @@ class DiagnosticsActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(MediaListenerService.PREFS, MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppSettings.apply(this)
+        AppTheme.applyTo(this)
         super.onCreate(savedInstanceState)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 48)
         }
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(10, 20, 30))
+            setBackgroundColor(if (AppTheme.light) AppTheme.colors.bg else Color.rgb(10, 20, 30))
             addView(body)
             // Android 15 以降の画面端までの描画で、システムバーと重ならないようにする
             setOnApplyWindowInsetsListener { v, insets ->
@@ -128,7 +132,7 @@ class DiagnosticsActivity : Activity() {
             val label = "${e.label} (${e.pkg})$mark\n${e.title} / ${e.text}"
             report.append("・").append(label.replace("\n", "  ")).append('\n')
             body.addView(btn(label) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, AppTheme.dialogTheme)
                     .setTitle("曲情報の取得元を変更")
                     .setMessage(
                         "${e.label} の通知を曲情報の取得元にしますか？\n" +
@@ -158,7 +162,7 @@ class DiagnosticsActivity : Activity() {
         body.addView(TextView(this).apply {
             text = t
             textSize = 15f
-            setTextColor(Color.rgb(40, 190, 245))
+            setTextColor(AppTheme.colors.accent)
             setPadding(0, 28, 0, 8)
         })
     }
@@ -168,7 +172,7 @@ class DiagnosticsActivity : Activity() {
         body.addView(TextView(this).apply {
             text = t
             textSize = 13f
-            setTextColor(Color.rgb(220, 230, 240))
+            setTextColor(if (AppTheme.light) AppTheme.colors.body else Color.rgb(220, 230, 240))
         })
     }
 

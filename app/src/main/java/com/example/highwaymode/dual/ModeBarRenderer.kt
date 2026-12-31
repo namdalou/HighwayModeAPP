@@ -3,10 +3,12 @@ package com.example.highwaymode.dual
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import com.example.highwaymode.core.dual.DualLayout
@@ -14,6 +16,7 @@ import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.core.engine.HighwaySnapshot
 import com.example.highwaymode.core.facility.FacilityType
 import com.example.highwaymode.core.traffic.TrafficKind
+import com.example.highwaymode.ui.BarColors
 import com.example.highwaymode.ui.Formats
 import com.example.spectrum.NowPlaying
 import kotlin.math.max
@@ -94,15 +97,22 @@ class ModeBarRenderer(var density: Float) {
 
     private fun dp(v: Float) = v * density
 
-    // ---- 色（Spectrum の配色に合わせる）
-    private val cBg = Color.rgb(7, 13, 19)
-    private val cEdge = Color.rgb(30, 46, 60)
-    private val cSeg = Color.rgb(19, 30, 41)
-    private val cSegEdge = Color.rgb(40, 58, 74)
-    private val cSel = Color.rgb(40, 190, 245)
-    private val cSelText = Color.rgb(3, 26, 40)
-    private val cText = Color.rgb(212, 226, 236)
-    private val cSub = Color.rgb(128, 150, 166)
+    // ---- 色（Spectrum の配色に合わせる。テーマで変わるもの。v2.29）
+    private var col = BarColors.DARK
+
+    /**
+     * ライトテーマで描く（v2.29）。並び・大きさは同じで、色だけが違う。
+     * ライトテーマではバーの地を塗らないので、持ち主が先に画面全体のシート（LightSheet）を塗っておくこと
+     */
+    var light = false
+        set(v) {
+            field = v
+            col = if (v) BarColors.LIGHT else BarColors.DARK
+        }
+
+    private val cText get() = col.text
+    private val cSub get() = col.sub
+    // どちらのテーマでも同じもの（色の札。上の文字は白）
     private val cGreen = 0xFF1E8E3E.toInt()
     private val cBlue = 0xFF1565C0.toInt()
     private val cRed = 0xFFE53935.toInt()
@@ -122,9 +132,11 @@ class ModeBarRenderer(var density: Float) {
         hits.clear()
         marqueeMoving = false
         marqueeWaitMs = Long.MAX_VALUE
-        fill.color = cBg
-        c.drawRect(l, t, r, b, fill)
-        stroke.color = cEdge
+        if (col.bg != 0) {
+            fill.color = col.bg
+            c.drawRect(l, t, r, b, fill)
+        }
+        stroke.color = col.edge
         stroke.strokeWidth = max(1f, dp(1f))
         c.drawLine(l, t + stroke.strokeWidth / 2, r, t + stroke.strokeWidth / 2, stroke)
 
@@ -174,9 +186,9 @@ class ModeBarRenderer(var density: Float) {
         }
         if (showMenuButton) {
             rect.set(x, segT, x + menuW, segB)
-            fill.color = cSeg
+            fill.color = col.seg
             c.drawRoundRect(rect, segH * 0.22f, segH * 0.22f, fill)
-            stroke.color = cSegEdge
+            stroke.color = col.segEdge
             stroke.strokeWidth = dp(1f)
             c.drawRoundRect(rect, segH * 0.22f, segH * 0.22f, stroke)
             fill.color = cText
@@ -222,14 +234,16 @@ class ModeBarRenderer(var density: Float) {
     private fun drawSegment(c: Canvas, r: RectF, target: Target, label: String, selected: Boolean, textSize: Float, icon: Float, gapIcon: Float) {
         val h = r.height()
         val rad = h * 0.22f
-        fill.color = if (selected) cSel else cSeg
+        fill.color = if (selected) col.sel else col.seg
+        if (selected) tint(r)
         c.drawRoundRect(r, rad, rad, fill)
+        fill.shader = null
         if (!selected) {
-            stroke.color = cSegEdge
+            stroke.color = col.segEdge
             stroke.strokeWidth = dp(1f)
             c.drawRoundRect(r, rad, rad, stroke)
         }
-        val fg = if (selected) cSelText else cText
+        val fg = if (selected) col.selText else cText
         text.textSize = textSize
         text.color = fg
         val tw = text.measureText(label)
@@ -242,6 +256,23 @@ class ModeBarRenderer(var density: Float) {
         }
         drawTextCentered(c, label, x, cy, text, Paint.Align.LEFT)
     }
+
+    /** 選んでいるボタン・再生ボタンの地を、左から右へ変わる色にする（ライトテーマだけ。ダークは 1 色のまま） */
+    private fun tint(r: RectF) {
+        if (col.sel == col.selEnd) return
+        if (r.left != tintL || r.right != tintR || tintShader == null) {
+            tintL = r.left
+            tintR = r.right
+            tintShader = LinearGradient(r.left, 0f, r.right, 0f, col.sel, col.selEnd, Shader.TileMode.CLAMP)
+        }
+        // 絵の具の色の濃さ（アルファ）は模様にも掛かるので、塗る前に濃さを戻しておく
+        fill.color = col.sel
+        fill.shader = tintShader
+    }
+
+    private var tintL = Float.NaN
+    private var tintR = Float.NaN
+    private var tintShader: Shader? = null
 
     /** 音楽: 音符 / 2画面: 左右に分かれた画面 / ハイウェイ: 道路（路肩の線と中央の破線） */
     private fun drawIcon(c: Canvas, target: Target, x: Float, y: Float, s: Float, fg: Int) {
@@ -304,7 +335,7 @@ class ModeBarRenderer(var density: Float) {
                 // 前方の渋滞があれば、その距離・長さ・遅れを出す（無ければ案内）
                 val jam = jamSummary(s)
                 if (jam != null) {
-                    textN.color = Color.rgb(255, 120, 110)
+                    textN.color = col.jamText
                     textN.textSize = fitSize(textN, jam, r - l, min((b - t) * 0.40f, dp(18f)))
                     drawTextCentered(c, ellipsize(textN, jam, r - l), l, (t + b) / 2, textN, Paint.Align.LEFT)
                 } else splitHint?.let { hint ->
@@ -434,9 +465,11 @@ class ModeBarRenderer(var density: Float) {
         val bs = h
         val bx = r - bs
         rect.set(bx, t, r, b)
-        fill.color = cSel
+        fill.color = col.sel
+        tint(rect)
         c.drawOval(rect, fill)
-        fill.color = cSelText
+        fill.shader = null
+        fill.color = col.selText
         val cx = rect.centerX()
         val cy = rect.centerY()
         val q = bs * 0.2f
@@ -463,9 +496,9 @@ class ModeBarRenderer(var density: Float) {
             val src = Rect((art.width - side) / 2, (art.height - side) / 2, (art.width + side) / 2, (art.height + side) / 2)
             c.drawBitmap(art, src, rect, bmpPaint)
         } else {
-            fill.color = Color.rgb(20, 40, 55)
+            fill.color = col.artBox
             c.drawRoundRect(rect, dp(4f), dp(4f), fill)
-            textN.color = Color.rgb(110, 140, 160)
+            textN.color = col.artNote
             textN.textSize = h * 0.5f
             drawTextCentered(c, "♪", rect.centerX(), rect.centerY(), textN, Paint.Align.CENTER)
         }
@@ -479,7 +512,7 @@ class ModeBarRenderer(var density: Float) {
         if (now - marqueeDrawnAt > MARQUEE_RESET_GAP_MS) for (m in marquees) m.text = ""
         marqueeDrawnAt = now
         if (artist.isNotEmpty() && h >= dp(46f)) {
-            text.color = Color.WHITE
+            text.color = col.title
             text.textSize = min(h * 0.36f, dp(17f))
             val speed = text.textSize * MARQUEE_EM_PER_SEC
             drawMarquee(c, 0, title, x, t + h * 0.32f, maxW, text, speed, now)
@@ -487,7 +520,7 @@ class ModeBarRenderer(var density: Float) {
             textN.textSize = min(h * 0.30f, dp(14f))
             drawMarquee(c, 1, artist, x, t + h * 0.74f, maxW, textN, speed, now)
         } else {
-            text.color = Color.WHITE
+            text.color = col.title
             text.textSize = min(h * 0.40f, dp(18f))
             // 「曲名 — アーティスト名」を 1 行で（2 行目は使わない）
             oneLine.setLength(0)

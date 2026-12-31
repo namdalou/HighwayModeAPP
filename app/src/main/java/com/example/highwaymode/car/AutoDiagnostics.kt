@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import com.example.highwaymode.ui.AppTheme
 
 /**
  * 「Android Auto に表示されない」ときの診断。
@@ -222,7 +223,7 @@ object AutoDiagnostics {
         val key = "${r.installer}/${r.appVersion}"
         if (prefs.autoHintShownFor == key) return
         prefs.autoHintShownFor = key
-        AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(a, AppTheme.dialogTheme)
             .setTitle("Android Auto で使うには")
             .setMessage(notFromPlayAdvice(r))
             .setPositiveButton("閉じる", null)
@@ -246,7 +247,7 @@ object AutoDiagnostics {
     fun show(a: Activity) {
         val r = collect(a)
         val msg = r.asText() + "\n\n" + advice(r)
-        val b = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val b = AlertDialog.Builder(a, AppTheme.dialogTheme)
             .setTitle("Android Auto の状態")
             .setMessage(msg)
             .setPositiveButton("閉じる", null)

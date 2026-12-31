@@ -3,7 +3,6 @@ package com.example.highwaymode.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -13,6 +12,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.example.highwaymode.car.AutoDiagnostics
+import com.example.highwaymode.data.AppSettings
 import com.example.highwaymode.data.DataSyncService
 import com.example.highwaymode.data.DataSyncState
 import com.example.highwaymode.data.Prefs
@@ -20,6 +20,7 @@ import com.example.highwaymode.engine.DemoPreset
 import com.example.highwaymode.engine.EngineHost
 import com.example.highwaymode.nav.NavNotifications
 import com.example.spectrum.DiagnosticsActivity
+import com.example.spectrum.NowPlaying
 import java.security.MessageDigest
 
 /**
@@ -62,8 +63,8 @@ object DevAccess {
             hint = "パスワード"
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF7D8590.toInt())
+            setTextColor(AppTheme.colors.input)
+            setHintTextColor(AppTheme.colors.hint)
         }
         val box = FrameLayout(a).apply {
             val p = (20 * density).toInt()
@@ -122,6 +123,8 @@ class DevSettingsActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppSettings.apply(this)
+        AppTheme.applyTo(this)
         super.onCreate(savedInstanceState)
         // パスワードを確かめずに開かれた（アプリが裏で終了した後に画面だけ作り直されたなど）
         if (!DevAccess.isUnlocked()) {
@@ -183,7 +186,7 @@ class DevSettingsActivity : Activity() {
         val navRow = ui.actionRow(gm, "最後に受け取ったナビの通知", "アプリの名前・案内として扱ったか・通知の文字（部品の名前つき）・読み取った距離と案内・照合の結果") {
             showNavDebug()
         }
-        ui.actionRow(gm, "最近受け取ったナビの通知（30 件）", "ナビのアプリ・Android Auto の通知と消えた通知を新しい順に（実行中か・種類・判定・文字。同じ内容はまとめる）と、案内を出し続けた・消した理由。Android Auto の画面で案内しているときに出ない場合は、案内中にここをコピーしてください") {
+        ui.actionRow(gm, "最近受け取ったナビの通知（30 件）", "ナビのアプリ・Android Auto の通知と消えた通知を新しい順に（実行中か・種類・判定・文字。同じ内容はまとめる）と、案内を出し続けた・消した理由。Android Auto の画面で案内しているときに出ない・変わらない場合は、案内中にここをコピーしてください") {
             val msg = NavNotifications.recentReport()
             AlertDialog.Builder(this, SettingsUi.DIALOG_THEME)
                 .setTitle("最近受け取ったナビの通知")
@@ -293,7 +296,7 @@ class DevSettingsActivity : Activity() {
             prefs.carFps60
         ) {
             prefs.carFps60 = it
-            com.example.highwaymode.data.AppSettings.changed(this)
+            AppSettings.changed(this)
         }
 
         ui.choiceRow(
@@ -305,7 +308,7 @@ class DevSettingsActivity : Activity() {
         ) {
             prefs.carPan = it
             com.example.highwaymode.data.LocalState(this).clearCarScreens()
-            com.example.highwaymode.data.AppSettings.changed(this)
+            AppSettings.changed(this)
         }
 
         ui.actionRow(aa, "接続が切れたあとの終了（確認用）", "Android Auto の切断後に常駐を止める仕組みが、最後に何をしたか") {
@@ -432,6 +435,11 @@ class DevSettingsActivity : Activity() {
             append('\n')
             if (NavNotifications.etaWallMs > 0L) append("到着予定: ").append(Formats.clock(NavNotifications.etaWallMs)).append('\n')
             append("案内: ").append(NavNotifications.lastText ?: "—").append('\n')
+            // 案内が進んだのに通知が届いているか（v2.29）
+            append("車につないでから: 届いた案内 ").append(NavNotifications.updateCount).append(" 回・ナビの音声案内 ").append(NavNotifications.promptCount)
+                .append(" 回・案内が進んだのに届かなかった ").append(NavNotifications.missedCount).append(" 回")
+            append(if (NavNotifications.trusted) "\n" else "（次の案内は、届くまで「待っています」と出す）\n")
+            append("通知の受け取り: ").append(if (NowPlaying.listenerConnected) "つながっている" else "切れている（つなぎ直しを頼んでいる）").append('\n')
             append("矢印の画像: ").append(if (NavNotifications.lastIconOk) "読み取れた" else "読み取れず（案内の文から矢印を描く）").append("\n\n")
             append("照合: ").append(
                 when {

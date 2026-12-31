@@ -60,6 +60,14 @@ class PlayerView(context: Context) : View(context) {
             }
         }
 
+    /** ライトテーマで描くか（v2.29） */
+    var light: Boolean
+        get() = renderer.light
+        set(v) {
+            renderer.light = v
+            invalidate()
+        }
+
     /** 同じ画面で「音楽だけ」にしたときの大きさ（[PlayerRenderer.setSoloSize]。v2.26） */
     fun setSoloSize(w: Int, h: Int) = renderer.setSoloSize(w, h)
 

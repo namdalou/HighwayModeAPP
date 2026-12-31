@@ -1,14 +1,18 @@
 package com.example.highwaymode.car
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.OnClickListener
 import androidx.car.app.model.Template
+import androidx.core.graphics.drawable.IconCompat
 
 /**
  * 車の画面（Android Auto のテンプレート）の決まりと、共通の部品（v2.15）。
@@ -51,6 +55,13 @@ internal object CarTemplates {
             .setTitle(title(title))
             .setHeaderAction(Action.BACK)
             .build()
+
+    /**
+     * 右上のボタンの絵（白 1 色の絵）。色は Android Auto の標準の色にまかせる（v2.29）。
+     * 色を決めないと白のまま出るので、Android Auto がライトテーマのとき、白い地の上で見えなくなるおそれがある
+     */
+    fun icon(ctx: Context, res: Int): CarIcon =
+        CarIcon.Builder(IconCompat.createWithResource(ctx, res)).setTint(CarColor.DEFAULT).build()
 
     /** 押したときの処理で例外が出ても、アプリを落とさない */
     inline fun click(crossinline block: () -> Unit): OnClickListener = OnClickListener {
