@@ -98,8 +98,13 @@ class OsmDataSet(
     companion object {
         /**
          * @param extraCameras 利用者が登録したオービスなど、タイルとは別に加える取締機
+         * @param hiddenCameras 利用者が「表示しない」にした取締機のノード ID（撤去されたものなど。v2.30）
          */
-        fun merge(tiles: Collection<OsmTileData>, extraCameras: Collection<OsmNode> = emptyList()): OsmDataSet {
+        fun merge(
+            tiles: Collection<OsmTileData>,
+            extraCameras: Collection<OsmNode> = emptyList(),
+            hiddenCameras: Set<Long> = emptySet()
+        ): OsmDataSet {
             val roads = LinkedHashMap<Long, OsmWay>()
             val junctions = HashMap<Long, OsmNode>()
             val tolls = HashMap<Long, OsmNode>()
@@ -117,7 +122,7 @@ class OsmDataSet(
                 for (n in t.tollBooths) tolls.putIfAbsent(n.id, n)
                 for (a in t.restAreas) areas.putIfAbsent(a.key, a)
                 for (p in t.pois) pois.putIfAbsent(p.key, p)
-                for (c in t.cameras) cams.putIfAbsent(c.id, c)
+                for (c in t.cameras) if (c.id !in hiddenCameras) cams.putIfAbsent(c.id, c)
             }
             for (c in extraCameras) cams.putIfAbsent(c.id, c)
             return OsmDataSet(roads, junctions, tolls, areas, pois, cams, barriers ?: emptySet())

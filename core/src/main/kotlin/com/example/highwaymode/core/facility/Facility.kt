@@ -79,6 +79,14 @@ class Facility(
     /** オービス: 取締速度・種類（OSM の maxspeed / camera:type 等） */
     var maxspeedKmh: Int? = null
     var cameraType: String? = null
+    /** オービス: 半固定式（可搬式の機械を、ときどき置く場所）か（v2.30） */
+    var semiFixed: Boolean = false
+    /** オービス: 位置の誤差の目安（m）。キロポストから計算した、おおよその位置のときだけ（v2.30） */
+    var positionErrorM: Int? = null
+    /** オービス: あると確かめられた、いちばん新しい情報の年月（YYYY-MM。v2.30） */
+    var checkedYm: String? = null
+    /** オービス: OpenStreetMap ではなく、地図データの作成で補った一覧から入れたもの（v2.30） */
+    var supplemented: Boolean = false
     /** 利用者が登録したデータ */
     var userDefined: Boolean = false
     /**
@@ -114,10 +122,25 @@ class Facility(
             nameIsDestination -> "${baseName}方面"
             // バッジが「道の駅」なので、名前の「道の駅」は省く
             type == FacilityType.MICHINOEKI -> baseName.removePrefix("道の駅").trim().ifEmpty { baseName }
+            // バッジが「オービス」なので「固定式オービス」「半固定式オービス」は「固定式」「半固定式」に
+            type == FacilityType.CAMERA -> baseName.removeSuffix("オービス").trim().ifEmpty { baseName }
             else -> baseName
         }
 
     fun sortedAmenities(): List<Amenity> = amenities.sortedBy { it.order }
+
+    /**
+     * 利用者が登録したオービスに、地図データの同じオービス [known] の取締速度・種類を足した写し（v2.30。位置は登録した方）。
+     * 道路グラフの施設は経路ごとに使い回すので、元のものは変えない
+     */
+    fun withCameraInfo(known: Facility): Facility {
+        val f = Facility(id, type, baseName, rawName, lat, lon, etcOnly, etcReason, exitRef, destination)
+        f.maxspeedKmh = maxspeedKmh ?: known.maxspeedKmh
+        f.cameraType = cameraType ?: known.cameraType
+        f.semiFixed = semiFixed || known.semiFixed
+        f.userDefined = userDefined
+        return f
+    }
 
     fun mergeFrom(other: Facility) {
         amenities.addAll(other.amenities)

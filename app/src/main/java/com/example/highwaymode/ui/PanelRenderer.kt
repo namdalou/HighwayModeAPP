@@ -361,8 +361,8 @@ class PanelRenderer(var density: Float) {
         val cam = s.cameras.firstOrNull()
         if (cam != null && cam.distanceM < 2000) {
             val lim = cam.maxspeedKmh?.let { "　制限${it}km/h" } ?: ""
-            val who = if (cam.userDefined) "オービス（登録地点）" else "オービス"
-            out.add(Banner("$who ${Formats.distance(cam.distanceM)}先$lim", cRed, "camera"))
+            val who = if (cam.userDefined) "オービス（登録地点）" else if (cam.semiFixed) "オービス（半固定式）" else "オービス"
+            out.add(Banner("$who ${Formats.cameraAhead(cam)}$lim", cRed, "camera"))
         }
         val v = s.vehicle
         if (v != null && (v.tollCard == TollCardState.NOT_INSERTED || v.tollCard == TollCardState.INVALID)) {
@@ -633,7 +633,8 @@ class PanelRenderer(var density: Float) {
             s.cameras.firstOrNull()?.takeIf { it.distanceM < 2000 }?.let { cam ->
                 val lim = cam.maxspeedKmh?.let { "制限 ${it}km/h" }
                 val who = if (cam.userDefined) "オービス（登録）" else "オービス"
-                out.add(Info("$who ${Formats.distance(cam.distanceM)}先", lim, cRed, true))
+                val kind = if (cam.semiFixed) "半固定式" else null
+                out.add(Info("$who ${Formats.cameraAhead(cam)}", listOfNotNull(lim, kind).joinToString("・").ifEmpty { null }, cRed, true))
             }
             // カーナビ（Google マップ）: 降りる IC・乗り換え先
             s.nav?.let { nv ->
@@ -677,15 +678,13 @@ class PanelRenderer(var density: Float) {
                 val what = ev.second.label + (ev.third?.takeIf { it.isNotBlank() && it != ev.second.label }?.let { "（${it.take(14)}）" } ?: "")
                 out.add(Info("${Formats.distance(ev.first)}先 $what", null, cOrange, false))
             }
-            // 渋滞なし・交通情報の状態
-            if (jd == null && tr != null) {
-                val fetched = tr.fetchedWallMs
+            // 渋滞なし・渋滞情報の状態（「渋滞なし」は、この先の情報が実際に届いているときだけ。v2.30）
+            if (tr != null && (jd == null || jd >= 40_000)) {
+                val clear = TrafficText.clear(tr)
                 when {
+                    clear != null -> out.add(Info(clear, null, 0xFF2E7D32.toInt(), false))
                     tr.message != null -> out.add(Info(tr.message!!, null, cGray, false))
-                    fetched != null -> {
-                        val age = ((System.currentTimeMillis() - fetched) / 60_000).toInt()
-                        out.add(Info("この先 渋滞なし（${tr.provider ?: "交通情報"} ${if (age <= 0) "取得済" else "${age}分前"}）", null, 0xFF2E7D32.toInt(), false))
-                    }
+                    else -> TrafficText.none(tr)?.let { out.add(Info(it, null, cGray, false)) }
                 }
             }
             // この先の路線（JCT で別の道路へ）
@@ -1182,8 +1181,11 @@ class PanelRenderer(var density: Float) {
         drawTextCentered(c, badge, rect.centerX(), rect.centerY(), text, Paint.Align.CENTER)
 
         // 距離（右寄せ、数値大・単位小）
-        val (num, unit) = Formats.distanceParts(f.distanceM)
-        val numSize = nameH * numK
+        // おおよその位置のオービスは「約 1.2 km」、機械があるかもしれない範囲に入ったら「付近」（v2.30）
+        val approx = f.positionErrorM != null
+        val around = f.aroundHere
+        val (num, unit) = if (around) "付近" to "" else Formats.distanceParts(if (approx) Formats.round100(f.distanceM) else f.distanceM)
+        val numSize = nameH * (if (around) 0.5f else numK)
         val unitSize = nameH * 0.40f
         text.color = if (dim) cTextDim else cText
         text.textSize = unitSize
@@ -1196,10 +1198,16 @@ class PanelRenderer(var density: Float) {
         drawTextBaseline(c, unit, dx - uw, baseY, text)
         text.textSize = numSize
         drawTextBaseline(c, num, dx - uw - nw - dp(2f), baseY, text)
+        var aboutW = 0f
+        if (approx && !around) {
+            text.textSize = unitSize * 0.8f
+            aboutW = text.measureText("約") + dp(2f)
+            drawTextBaseline(c, "約", dx - uw - nw - dp(2f) - aboutW, baseY, text)
+        }
 
         // 名称
         val nameX = bx + bw + nameH * 0.18f
-        val nameMax = dx - uw - nw - dp(12f) - nameX
+        val nameMax = dx - uw - nw - aboutW - dp(12f) - nameX
         val nm = if (isCam) (f.name + if (f.userDefined) "（登録）" else "") else f.name.ifEmpty { f.displayName }
         // 長い名前（道の駅など）は小さくしてでも全体を出す。それでも入らなければ 2 行に分け、なお入らなければ末尾を省く
         text.textSize = fitSize(text, nm, nameMax, nameH * nameFontK, minScale = 0.4f)
@@ -1362,10 +1370,13 @@ class PanelRenderer(var density: Float) {
                         val where = if (jd < 50) "${what}中 残り" else "${Formats.distance(jd)}先 $what"
                         chips.add("$where${Formats.distance(jl)}$trend$delay" to if (tr.nextJamSlowOnly) cOrange else cRed)
                     }
-                    tr.message != null -> chips.add(tr.message!! to cGray)
-                    tr.fetchedWallMs != null -> {
-                        val age = ((System.currentTimeMillis() - tr.fetchedWallMs!!) / 60_000).toInt()
-                        chips.add("交通情報 ${tr.provider ?: ""} ${if (age <= 0) "取得済" else "${age}分前"}" to 0xFF2E7D32.toInt())
+                    else -> {
+                        val clear = TrafficText.clear(tr)
+                        when {
+                            clear != null -> chips.add(clear to 0xFF2E7D32.toInt())
+                            tr.message != null -> chips.add(tr.message!! to cGray)
+                            else -> TrafficText.none(tr)?.let { chips.add(it to cGray) }
+                        }
                     }
                 }
             }

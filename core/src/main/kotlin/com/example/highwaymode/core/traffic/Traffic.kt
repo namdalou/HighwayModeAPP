@@ -20,6 +20,17 @@ enum class TrafficKind(val label: String) {
 }
 
 /**
+ * 交通情報の線が載る道路の種類（取得元が知らせるときだけ。v2.30）。
+ * 高架の高速道路と、その真下・真横の一般道の線を取り違えないために、道路との照合（[TrafficMapper]）で使う。
+ */
+enum class RoadKind(val expressway: Boolean, val ramp: Boolean) {
+    EXPRESSWAY(true, false),
+    EXPRESSWAY_RAMP(true, true),
+    GENERAL(false, false),
+    GENERAL_RAMP(false, true)
+}
+
+/**
  * 1 件の交通情報。座標列は「その情報が当てはまる進行方向」の順。
  * @param ratio 自由流に対する速度比（1=順調, 0.2=渋滞）。不明なら null
  */
@@ -33,33 +44,26 @@ class TrafficItem(
     val description: String? = null,
     /** 0〜4（4=最も深刻） */
     val severity: Int = 0,
-    /** 情報の出どころ（事故・渋滞の一覧 [SOURCE_LIST] か、道路の流れ [SOURCE_FLOW] か。確認用の集計に使う。v2.23） */
-    val source: Int = SOURCE_LIST
+    /** その区間が空いているときの速さ [km/h]（分かるときだけ。v2.30） */
+    val freeKmh: Double? = null,
+    /** 線が載る道路の種類（分かるときだけ。v2.30） */
+    val road: RoadKind? = null
 ) {
     val length: Double by lazy {
         var s = 0.0
         for (i in 0 until lat.size - 1) s += Geo.distance(lat[i], lon[i], lat[i + 1], lon[i + 1])
         s
     }
-
-    companion object {
-        const val SOURCE_LIST = 0
-        const val SOURCE_FLOW = 1
-    }
 }
 
 /**
- * 取得した交通情報一式。
- * @param coverageAll true なら「問い合わせた経路上で情報の無い区間は順調」とみなせる（事故・渋滞情報型の API）
- * @param coveredLat/coveredLon 問い合わせた経路（coverageAll のときの対象範囲）
+ * 取得した交通情報。順調な区間も情報（[TrafficKind.FLOW]・ratio 1）として [items] に入っていて、
+ * 何も無い区間は「情報なし」（v2.30。「渋滞なし」と「情報が届いていない」を取り違えないように）。
  */
 class TrafficData(
     val provider: String,
     val fetchedWallMs: Long,
     val items: List<TrafficItem>,
-    val coverageAll: Boolean,
-    val coveredLat: DoubleArray,
-    val coveredLon: DoubleArray,
     /** 経路全体の遅れ（Google の duration − staticDuration 等）[s] */
     val totalDelaySec: Double? = null,
     /** 取得の様子（件数・失敗。開発者向け設定の「渋滞情報（確認用）」に出す。v2.23） */

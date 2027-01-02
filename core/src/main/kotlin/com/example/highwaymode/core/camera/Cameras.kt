@@ -157,12 +157,15 @@ class CameraAlertPlanner(
         announced.keys.retainAll(ids)
         val v = speedKmh ?: 0.0
         if (v < 20.0) return null
-        val c = cameras.firstOrNull() ?: return null
+        // 距離 0 は、計算上の位置を過ぎた、おおよその位置のもの（案内はすんでいる）
+        val c = cameras.firstOrNull { it.distanceM > 0.0 } ?: return null
         val done = announced[c.id] ?: -1
+        // おおよその位置のものは、誤差の分だけ手前にあるかもしれないので、その分早く知らせる（v2.30）
+        val d = c.distanceM - (c.positionErrorM ?: 0)
         // 近い段階から調べる（いきなり近くで見つかった場合は遠い段階を読まない）。速いほど早めに
         for (s in stages.indices.reversed()) {
             val th = stages[s] * if (v > 90) 1.2 else 1.0
-            if (c.distanceM <= th) {
+            if (d <= th) {
                 if (done >= s) return null
                 announced[c.id] = s
                 return Alert(c.id, s, c.distanceM, textFor(c))
@@ -173,15 +176,22 @@ class CameraAlertPlanner(
 
     private fun textFor(c: FacilityView): String {
         val d = c.distanceM
-        val dist = when {
+        val dist = if (c.positionErrorM == null) when {
             d >= 950 -> "1キロ先"
             d >= 650 -> "700メートル先"
             d >= 350 -> "500メートル先"
             else -> "まもなく"
+        } else when {
+            d >= 1250 -> "およそ1.5キロ先"
+            d >= 850 -> "およそ1キロ先"
+            d >= 600 -> "およそ700メートル先"
+            d >= 400 -> "およそ500メートル先"
+            else -> "まもなく"
         }
         val lim = c.maxspeedKmh?.let { "、制限速度${it}キロ" } ?: ""
-        val who = if (c.userDefined) "登録地点の速度取締機" else "速度取締機"
-        return "${dist}、${who}です$lim"
+        // 半固定式は、機械が置かれていないこともある（v2.30）
+        val what = if (c.semiFixed) "半固定式の速度取締機の設置場所" else "速度取締機"
+        return "${dist}、${if (c.userDefined) "登録地点の" else ""}${what}です$lim"
     }
 
     fun reset() = announced.clear()

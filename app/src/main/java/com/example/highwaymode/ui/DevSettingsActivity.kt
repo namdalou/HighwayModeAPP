@@ -394,7 +394,8 @@ class DevSettingsActivity : Activity() {
                 if (jd != null && jl != null) "${Formats.distance(jd)}先 ${if (t.nextJamSlowOnly) "混雑" else "渋滞"}${Formats.distance(jl)}" +
                     (t.nextJamDelaySec?.let { "（遅れ ${(it / 60).toInt()} 分）" } ?: "")
                 else "なし"
-            ).append("\n\n")
+            ).append('\n')
+            append("情報のある範囲: ").append(t?.coveredAheadM?.let { "前方 ${Formats.distance(it)}" } ?: "—").append("\n\n")
             if (t == null || t.diag.isEmpty()) append("（取得の記録はまだありません）")
             else t.diag.forEach { append("・").append(it).append('\n') }
         }

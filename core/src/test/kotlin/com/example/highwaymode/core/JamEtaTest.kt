@@ -238,7 +238,7 @@ class JamEtaTest {
         val (cla, clo) = line(0.0, 28_000.0)
         fun fetch(tail: Double, head: Double, wallMs: Long): TrafficData {
             val (la, lo) = line(tail, head)
-            return TrafficData("HERE", wallMs, listOf(TrafficItem(la, lo, TrafficKind.JAM, 0.15, speedKmh = 15.0)), true, cla, clo)
+            return TrafficData("HERE", wallMs, listOf(TrafficItem(la, lo, TrafficKind.JAM, 0.15, speedKmh = 15.0), TrafficItem(cla, clo, TrafficKind.FLOW, 1.0)))
         }
         val tracker = JamTracker()
         for ((wall, tail) in listOf(0L to 20_000.0, 300_000L to 19_000.0, 600_000L to 18_000.0)) {

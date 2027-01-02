@@ -78,6 +78,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     val eta = EtaPredictor(driver)
     private val etaSmoother = EtaSmoother()
 
+    /** 近くまで来た、おおよその位置のオービス（計算上の位置に着くときの走行距離と、そのときの進む方位。v2.30） */
+    private class PassingCamera(val view: FacilityView, val odometer: Double, val bearing: Double)
+    private var passingCam: PassingCamera? = null
+
     // ---- 通過した IC（v2.17）: 同じ IC の入口側などが、通過した直後にもう一度出ないように
     private class PassedIc(val key: String, val odometer: Double, val bearing: Double)
     private val passedIcs = ArrayList<PassedIc>()
@@ -163,7 +167,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         private set
 
     // ---- 外部の交通情報（HERE / TomTom / Google）
-    private var trafficData: TrafficData? = null
+    /** いまの交通情報（新しい道路グラフへの対応づけを作業スレッドで先に済ませるため、ほかのスレッドからも読む） */
+    @Volatile
+    var trafficData: TrafficData? = null
+        private set
     private var edgeTraffic: EdgeTraffic? = null
     /** 渋滞の最後尾の動き（取得のたびに前回と照合） */
     private val jamTracker = JamTracker()
@@ -259,6 +266,24 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         }
     }
 
+    /**
+     * おおよその位置のオービスは、計算上の位置を過ぎても、誤差の分だけ走るまで距離 0 のまま残す（v2.30）。
+     * 実際の機械がその先にあるのに「もう過ぎた」と見えないように。次のオービスが近い（2km 以内）ときは、そちらを出す
+     */
+    private fun keepPassingCamera(cams: MutableList<FacilityView>, bearing: Double, wallMs: Long) {
+        val near = cams.firstOrNull()
+        val p = passingCam
+        if (near?.positionErrorM != null && near.distanceM < 300.0) {
+            passingCam = PassingCamera(near, odometerM + near.distanceM, bearing)
+        } else if (p != null) {
+            val past = odometerM - p.odometer
+            // まだ手前なのに前方から消えた = 別の道に入った
+            val gone = past < -100.0 || past > (p.view.positionErrorM ?: 0) || abs(Geo.diffDeg(bearing, p.bearing)) > 60.0
+            if (gone) passingCam = null
+            else if (past >= 0.0 && cams.none { it.distanceM < 2000.0 || it.id == p.view.id }) cams.add(0, p.view.at(0.0, wallMs, 0.0))
+        }
+    }
+
     /** 新しい案内（10 分以上更新されない案内は使わない） */
     private fun freshNavHint(t: Long): NavHint? {
         val h = navHint ?: return null
@@ -298,22 +323,32 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
 
     // ------------------------------------------------------------------ 入力
 
-    fun setGraph(g: RoadGraph) {
+    /**
+     * @param ready 交通情報を [g] に対応づけておいたもの（[TrafficMapper.annotate]。計算が少し重いので、呼ぶ側が作業スレッドで
+     *   先に済ませておける。いまの交通情報と違えば、ここで計算し直す。v2.30）
+     */
+    fun setGraph(g: RoadGraph, ready: EdgeTraffic? = null) {
         graph = g
         matcher.setGraph(g)
         route = null
         profile = null
         routeTraffic = null
         routeTrafficFor = null
-        edgeTraffic = trafficData?.let { if (g.isEmpty) null else TrafficMapper.annotate(g, it) }
+        edgeTraffic = mapTraffic(g, trafficData, ready)
+    }
+
+    private fun mapTraffic(g: RoadGraph, data: TrafficData?, ready: EdgeTraffic?): EdgeTraffic? = when {
+        data == null || g.isEmpty -> null
+        ready != null && ready.data === data && ready.graphGeneration == g.generation -> ready
+        else -> TrafficMapper.annotate(g, data)
     }
 
     // ------------------------------------------------------------------ 交通情報
 
-    /** 取得した交通情報を設定する（null で消去） */
-    fun setTraffic(data: TrafficData?) {
+    /** 取得した交通情報を設定する（null で消去）。[ready] は [setGraph] と同じ */
+    fun setTraffic(data: TrafficData?, ready: EdgeTraffic? = null) {
         trafficData = data
-        edgeTraffic = if (data == null || graph.isEmpty) null else TrafficMapper.annotate(graph, data)
+        edgeTraffic = mapTraffic(graph, data, ready)
         routeTraffic = null
         routeTrafficFor = null
         jamSpansFor = null
@@ -361,11 +396,10 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
             val other = list.count { it !in onRoute && it in et.matched }
             out.add("照合（$label ${list.size} 件）: 進む車線に $on・ほかの車線や道路 $other・道路と合わない ${list.size - on - other}")
         }
-        val src = com.example.highwaymode.core.traffic.TrafficItem.SOURCE_FLOW
-        line("一覧の渋滞・混雑", data.items.filter { it.source != src && (it.kind == TrafficKind.JAM || it.kind == TrafficKind.SLOW) })
-        line("一覧の事故・工事・規制", data.items.filter { it.source != src && it.kind.isEvent })
-        line("流れの渋滞・混雑", data.items.filter { it.source == src && (it.kind == TrafficKind.JAM || it.kind == TrafficKind.SLOW) })
-        line("流れのやや遅い区間", data.items.filter { it.source == src && it.kind == TrafficKind.FLOW })
+        line("渋滞", data.items.filter { it.kind == TrafficKind.JAM })
+        line("混雑", data.items.filter { it.kind == TrafficKind.SLOW })
+        line("流れ", data.items.filter { it.kind == TrafficKind.FLOW })
+        line("事故・工事・規制", data.items.filter { it.kind.isEvent })
         if (data.items.isEmpty()) out.add("照合: 経路の近くに情報はありません")
         return out
     }
@@ -1072,6 +1106,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
                 typeInferred = f.typeInferred, flowBefore = res.flowRatio(prevDist, uf.distance),
                 jamBeforeM = jam, slowBeforeM = slow, trafficNote = note, closedBefore = closed,
                 maxspeedKmh = f.maxspeedKmh, cameraType = f.cameraType, userDefined = f.userDefined,
+                semiFixed = f.semiFixed, positionErrorM = f.positionErrorM, checkedYm = f.checkedYm, supplemented = f.supplemented,
                 noExit = f.noExit,
                 navExit = nm?.exitId == f.id,
                 navNote = when {
@@ -1088,6 +1123,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         }
         etaSmoother.retain(ids)
         notePassedIc(nearestIc, ids, progress, passBearing)
+        keepPassingCamera(cams, passBearing, wallMs)
 
         val e = graph.edges[r.edge]
         val lim = SpeedLimitModel.limitFor(e.attr)
@@ -1146,14 +1182,7 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         if (lastOnT == Long.MIN_VALUE || t - lastOnT > REST_HOLD_NANOS) return null
         val area = graph.restAreaAt(fix.lat, fix.lon) ?: return null
         val views = lo.facilities.map { f ->
-            FacilityView(
-                f.id, f.type, f.name, f.displayName, f.distanceM,
-                ((wallMs + f.travelSec * 1000.0) / 60_000.0).let { Math.round(it) * 60_000L },
-                f.travelSec, f.amenities, f.etcOnly, f.etcReason, f.pois, f.lat, f.lon,
-                f.exitRef, f.destination, f.directionNote, f.typeInferred, f.flowBefore,
-                f.jamBeforeM, f.trafficNote, f.closedBefore, f.maxspeedKmh, f.cameraType, f.userDefined, f.noExit, f.jamEndM,
-                f.navExit, f.navNote, f.slowBeforeM
-            )
+            f.at(f.distanceM, Math.round((wallMs + f.travelSec * 1000.0) / 60_000.0) * 60_000L, f.travelSec)
         }
         val hdg = if (heading.initialized) heading.headingDeg else null
         return HighwaySnapshot(
@@ -1261,51 +1290,27 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         val td = trafficData
         if (td == null && trafficMessage == null) return null
         val ev = events ?: emptyList()
-        val jam = ev.firstOrNull { (it.kind == TrafficKind.JAM || it.kind == TrafficKind.SLOW) && it.end > progress + 50 }
         var jamDelay: Double? = null
         var jamLen: Double? = null
-        var jamDist: Double? = jam?.let { max(0.0, it.start - progress) }
+        var jamDist: Double? = null
         var trend = 0
         // 表示する渋滞の範囲（道のり）。中に「渋滞」が無く「混雑」だけなら、表示を「混雑」にする
         var jamFrom = Double.NaN
         var jamTo = Double.NaN
-        // 渋滞の伸び縮みがわかれば、いまの最後尾の推定位置から。遅れは到着予測（伸び縮み込み）から
-        val useSpans = ext != null && ext.weight > 0.05 && ext.jams.isNotEmpty()
+        // いちばん近い渋滞。位置は伸び縮みを入れたいまの最後尾、遅れは到着予測（伸び縮み込み）から。
         // 取得からいままでに解消したとみられる渋滞は除く
-        val span = if (useSpans) ext!!.jams.filter { it.head > progress + 50 && it.tailAfter(ext.ageSec) < it.head - 100.0 }.minByOrNull { it.tail } else null
-        if (useSpans) {
-            jamDist = null
-            if (span != null && res != null) {
-                val tailNow = span.tailAfter(ext!!.ageSec)
-                jamDist = max(0.0, tailNow - progress)
-                jamLen = span.head - max(tailNow, progress)
-                trend = span.trend
-                jamFrom = span.tail
-                jamTo = span.head
-                // 1 つ手前の渋滞の先頭から、この渋滞の先頭までの遅れ（最後尾が伸びた分を含む）
-                val prevHead = ext.jams.filter { it.head <= span.tail && it.head > progress }.maxOfOrNull { it.head } ?: progress
-                jamDelay = res.delayBetween(max(progress, prevHead), span.head).takeIf { it >= 0.0 }
-            }
-        } else if (jam != null) {
-            // 連続する渋滞・混雑を 1 つにまとめて長さと遅れを出す
-            var end = jam.end
-            var delay = 0.0
-            var known = false
-            for (x in ev) {
-                if (x.kind != TrafficKind.JAM && x.kind != TrafficKind.SLOW) continue
-                if (x.start > end + 300) break
-                if (x.end > end) end = x.end
-                x.delaySec?.let { delay += it; known = true }
-                if (x.delaySec == null && x.ratio != null && x.ratio > 0.02) {
-                    val l = x.end - max(x.start, progress)
-                    delay += l / 22.2 * (1 / x.ratio - 1)
-                    known = true
-                }
-            }
-            jamLen = end - max(jam.start, progress)
-            jamDelay = if (known) delay else null
-            jamFrom = jam.start
-            jamTo = end
+        val span = if (ext == null || ext.weight <= 0.05) null
+        else ext.jams.filter { it.head > progress + 50 && it.tailAfter(ext.ageSec) < it.head - 100.0 }.minByOrNull { it.tail }
+        if (span != null && res != null) {
+            val tailNow = span.tailAfter(ext!!.ageSec)
+            jamDist = max(0.0, tailNow - progress)
+            jamLen = span.head - max(tailNow, progress)
+            trend = span.trend
+            jamFrom = span.tail
+            jamTo = span.head
+            // 1 つ手前の渋滞の先頭から、この渋滞の先頭までの遅れ（最後尾が伸びた分を含む）
+            val prevHead = ext.jams.filter { it.head <= span.tail && it.head > progress }.maxOfOrNull { it.head } ?: progress
+            jamDelay = res.delayBetween(max(progress, prevHead), span.head).takeIf { it >= 0.0 }
         }
         val slowOnly = jamLen != null && !jamFrom.isNaN() &&
             ev.none { it.kind == TrafficKind.JAM && it.end > jamFrom + 1 && it.start < jamTo - 1 }
@@ -1319,12 +1324,14 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
         } else null
         return TrafficView(
             provider = td?.provider, fetchedWallMs = td?.fetchedWallMs, message = trafficMessage,
-            nextJamDistanceM = if (jamLen != null) jamDist else null, nextJamLengthM = jamLen, nextJamDelaySec = jamDelay,
+            nextJamDistanceM = jamDist, nextJamLengthM = jamLen, nextJamDelaySec = jamDelay,
             // 事故・工事・通行止めなど（v2.23 から渋滞は入れない。道路の流れの細かい渋滞の区間で、事故などが押し出されないように）
             events = ev.filter { it.kind.isEvent }.take(8).map { Triple(max(0.0, it.start - progress), it.kind, it.description) },
             routeDelaySec = routeDelay,
             nextJamTrend = trend,
             nextJamSlowOnly = slowOnly,
+            // 取得から 30 分たって使わなくなった情報は「ある」と数えない
+            coveredAheadM = if (rtf == null) null else if (trafficWeight(wallMs) > 0.05) rtf.coveredAhead(progress) else 0.0,
             diag = if (td == null) emptyList() else trafficDiag + aheadDiag(ev, progress, rtf != null && trafficWeight(wallMs) > 0.05)
         )
     }

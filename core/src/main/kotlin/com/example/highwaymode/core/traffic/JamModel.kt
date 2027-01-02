@@ -70,18 +70,28 @@ object JamModel {
     /** 最後尾が手前へ伸びる量の上限 [m]（いまの長さの 1.5 倍 + 2km） */
     fun maxGrowth(length: Double): Double = 1.5 * max(0.0, length) + 2000.0
 
-    /** 経路上の渋滞・混雑の区間（300m 以内で続くものは 1 つにまとめる） */
+    /** これより短い渋滞は出さない [m]（速さの情報は細かく、合流の手前などの短い区間だけが遅いことがある） */
+    const val MIN_JAM_M = 200.0
+
+    /** 中に渋滞が無い「混雑」だけの区間は、これより短ければ出さない [m]（v2.30） */
+    const val MIN_SLOW_M = 500.0
+
+    /** 経路上の渋滞・混雑の区間（300m 以内で続くものは 1 つにまとめる。短いものは除く。到着予定の計算には短い区間の遅れも入る） */
     fun spans(rtf: TrafficMapper.RouteTraffic, route: RouteAhead, graph: RoadGraph, tracker: JamTracker?): List<JamSpan> {
         val raw = rtf.events.filter { it.kind == TrafficKind.JAM || it.kind == TrafficKind.SLOW }.sortedBy { it.start }
+        // 始まり・終わり・中に「渋滞」があるか（1 = ある）
         val merged = ArrayList<DoubleArray>()
         for (e in raw) {
+            val jam = if (e.kind == TrafficKind.JAM) 1.0 else 0.0
             val last = merged.lastOrNull()
-            if (last != null && e.start <= last[1] + 300.0) last[1] = max(last[1], e.end)
-            else merged.add(doubleArrayOf(e.start, e.end))
+            if (last != null && e.start <= last[1] + 300.0) {
+                last[1] = max(last[1], e.end)
+                last[2] = max(last[2], jam)
+            } else merged.add(doubleArrayOf(e.start, e.end, jam))
         }
         val p = DoubleArray(2)
         val q = DoubleArray(2)
-        return merged.filter { it[1] - it[0] >= 100.0 }.map { (a, b) ->
+        return merged.filter { it[1] - it[0] >= (if (it[2] > 0.0) MIN_JAM_M else MIN_SLOW_M) }.map { (a, b) ->
             route.pointAt(graph, a, p)
             route.pointAt(graph, b, q)
             val vt = tracker?.tailSpeedFor(p[0], p[1], q[0], q[1]) ?: Double.NaN

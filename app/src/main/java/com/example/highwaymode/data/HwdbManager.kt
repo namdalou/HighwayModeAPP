@@ -32,7 +32,10 @@ object HwdbManager {
         val coverage: String?,
         val prefectures: String?,
         val tiles: Int,
-        val file: File?
+        val file: File?,
+        /** オービスの数と、そのうちの半固定式の数（v2.30。分からなければ null） */
+        val cameras: Int? = null,
+        val semiCameras: Int? = null
     )
 
     fun interface Listener {
@@ -116,7 +119,8 @@ object HwdbManager {
         val all = openAll(ctx)
         val out = all.map { (k, f) ->
             Info(k, f.name, f.dataVersion, f.createdAt, f.byteLength, f.meta[HwdbFile.META_COVERAGE], f.meta[HwdbFile.META_PREFECTURES], f.tileCount,
-                if (k == Kind.BUNDLED) null else f.file)
+                if (k == Kind.BUNDLED) null else f.file,
+                f.meta[HwdbFile.META_CAMERAS]?.toIntOrNull(), f.meta[HwdbFile.META_SEMI_CAMERAS]?.toIntOrNull())
         }
         for ((_, f) in all) f.close()
         return out

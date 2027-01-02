@@ -93,6 +93,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_CAMERA_LIST, false)
         set(v) = sp.edit().putBoolean(KEY_CAMERA_LIST, v).apply()
 
+    /** 「表示しない」にした、地図データのオービス（ノード ID。撤去されたものなど。v2.30） */
+    var hiddenCameras: Set<Long>
+        get() = sp.getStringSet(KEY_HIDDEN_CAMERAS, null)?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet(KEY_HIDDEN_CAMERAS, v.map { it.toString() }.toSet()).apply()
+
     /**
      * 渋滞・ETC カード未挿入・給油を音声で知らせる（v2.3 まで。v2.4 から種類ごとの設定の初期値にだけ使う）
      */
@@ -272,6 +277,7 @@ class Prefs(context: Context) {
         private const val KEY_TRAFFIC_SHORT = "traffic_short"
         private const val KEY_CAMERA_VOICE = "camera_voice"
         private const val KEY_CAMERA_LIST = "camera_list"
+        private const val KEY_HIDDEN_CAMERAS = "hidden_cameras"
         private const val KEY_TRAFFIC_VOICE = "traffic_voice"
         private const val KEY_VOICE_JAM = "voice_jam"
         private const val KEY_VOICE_ETC = "voice_etc"

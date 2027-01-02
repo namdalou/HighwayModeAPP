@@ -23,6 +23,7 @@ import com.example.highwaymode.engine.EngineHost
 import com.example.highwaymode.engine.RunDiagnostics
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /**
  * 設定画面から開くダイアログ（地図データ・渋滞情報・オービスの登録・動作状態）。
@@ -162,6 +163,24 @@ object SettingsDialogs {
             val note = if (best != null && avail != null) {
                 if (avail > best.version) "配布元に新しい版があります（${formatVersion(avail) ?: avail}）" else "配布元の最新版と同じです"
             } else null
+            a.runOnUiThread { if (!a.isFinishing) done(text, note) }
+        }
+    }
+
+    /**
+     * 地図データに入っているオービスの数（v2.30）。別スレッドで調べて、メインスレッドで [done]（数, 説明）
+     */
+    fun cameraSummary(a: Activity, done: (String, String?) -> Unit) {
+        thread(name = "hwdb-cameras") {
+            val best = try {
+                HwdbManager.list(a).filter { it.coverage == "all" }.maxByOrNull { it.version }
+            } catch (e: Exception) {
+                null
+            }
+            val n = best?.cameras
+            val text = if (n == null) "—" else "全国 $n か所"
+            val semi = best?.semiCameras?.takeIf { it > 0 }?.let { "うち $it か所は半固定式（持ち運べる機械を、ときどき置く場所）。" } ?: ""
+            val note = semi + "OpenStreetMap と、報道などで公開された情報をまとめたもので、地図データといっしょに新しくなります。"
             a.runOnUiThread { if (!a.isFinishing) done(text, note) }
         }
     }
@@ -409,13 +428,13 @@ object SettingsDialogs {
             )
             else -> Triple(
                 "TomTom の API キーの取り方（おすすめ）", "https://developer.tomtom.com/",
-                "TomTom は無料で始められ、渋滞（長さ・遅れ）・事故・通行止め・工事・車線規制を取得できます（日本国内での対応範囲・精度は TomTom によります）。\n\n" +
+                "TomTom は無料で始められ、日本の高速道路のいまの速さ（渋滞・混雑）と、事故・通行止め・工事・車線規制を取得できます（情報の正確さは TomTom によります）。\n\n" +
                     "1. 下の「サイトを開く」から TomTom の開発者サイト（developer.tomtom.com）を開き、「Register」（無料登録）でアカウントを作る（メールアドレスの確認があります）\n" +
                     "2. ログインして「Dashboard」（My Dashboard）→「Keys」を開く。最初からある「My first API key」か、「Create key」で作ったキーを使う（使える API に Traffic が含まれていることを確認）\n" +
                     "3. キーの文字列をコピーし、この画面の「API キー」に貼り付けて保存する\n" +
-                    "4. 「キーを確かめる」で「使えます」と出れば完了\n\n" +
-                    "使う回数の目安: 高速道路を走行中だけ、3〜5 分ごとに 1〜4 回問い合わせます（1 時間で 12〜80 回ほど。一般道・停車中は問い合わせません）。" +
-                    "無料の回数・条件は変わることがあるので、TomTom の料金ページ（Pricing）で確認してください。"
+                    "4. 「キーを確かめる」で「使えます」と、高速道路のいまの速さが出れば完了\n\n" +
+                    "使う回数の目安: 高速道路を走行中だけ、3〜5 分ごとに、前方 100km の小さな地図を 16〜22 枚読みます（1 時間で 200〜400 枚・2〜3MB ほど。一般道・停車中は読みません）。" +
+                    "2027 年 1 月の時点では、月に 20 万枚まで無料です。無料の枚数・条件は変わることがあるので、TomTom の料金ページ（Pricing）で確認してください。"
             )
         }
         AlertDialog.Builder(a, THEME)
@@ -460,7 +479,9 @@ object SettingsDialogs {
     }
 
     /**
-     * キーが使えるか、1 回だけ問い合わせて確かめる（東京駅付近の短い区間）。
+     * キーが使えるか、決まった区間（東名高速 下り・横浜町田IC 付近の約 2km）のいまの流れを取得して確かめる。
+     * 問い合わせが成功しただけでは「使えます」と言わない: その道路の速さが実際に届いたかを見る
+     * （v2.29 までの TomTom は、日本では空の結果が成功として返っていて、気づけなかった）。
      * 結果はメインスレッドで [done]（使える, 説明）
      */
     fun testKey(a: Activity, provider: String, key: String, done: (Boolean, String) -> Unit) {
@@ -478,19 +499,15 @@ object SettingsDialogs {
                 "google" -> com.example.highwaymode.core.traffic.GoogleRoutesTrafficProvider(key)
                 else -> com.example.highwaymode.core.traffic.TomTomTrafficProvider(key)
             }
-            // 首都高 都心環状線の近くを南から北へ約 1km（取得できるかだけを見る）
             val q = com.example.highwaymode.core.traffic.TrafficQuery(
-                lat = doubleArrayOf(35.6764, 35.6855),
-                lon = doubleArrayOf(139.7660, 139.7695),
-                bearing = doubleArrayOf(17.0, 17.0),
-                dist = doubleArrayOf(0.0, 1050.0),
-                lengthM = 1050.0
+                lat = doubleArrayOf(35.51218, 35.50856, 35.50483, 35.50143, 35.49771),
+                lon = doubleArrayOf(139.48783, 139.48458, 139.48150, 139.47787, 139.47479),
+                bearing = doubleArrayOf(216.0, 216.0, 216.0, 216.0, 216.0),
+                dist = doubleArrayOf(0.0, 500.0, 1000.0, 1500.0, 2000.0),
+                lengthM = 2000.0
             )
             val (ok, msg) = try {
-                val d = prov.fetch(q)
-                // TomTom は「事故・渋滞の一覧」と「道路の流れ」の 2 つを使う。片方だけ使えないときはその旨も出す（v2.23）
-                val part = d.warning?.let { "。ただし$it" } ?: ""
-                true to "使えます（${prov.name}。この区間の情報 ${d.items.size} 件$part）"
+                testResult(prov.fetch(q), prov.name)
             } catch (e: com.example.highwaymode.core.net.HttpStatusException) {
                 false to when (e.code) {
                     400 -> "キーまたは問い合わせが受け付けられませんでした（HTTP 400）。キーを確認してください"
@@ -505,6 +522,29 @@ object SettingsDialogs {
             }
             a.runOnUiThread { if (!a.isFinishing) done(ok, msg) }
         }
+    }
+
+    /** 取得した結果から、確かめた区間の流れを言葉にする */
+    private fun testResult(d: com.example.highwaymode.core.traffic.TrafficData, name: String): Pair<Boolean, String> {
+        // 高速道路の情報（道路の種類が分かる取得元では、並んで走る国道の分は除く）のうち、速さの分かるもの
+        val flow = d.items.filter { it.ratio != null && !it.kind.isEvent && it.road?.let { r -> r.expressway && !r.ramp } != false }
+        val part = d.warning?.let { "\nただし、$it" } ?: ""
+        if (flow.isEmpty()) return false to "キーは受け付けられましたが、高速道路の流れの情報が届きませんでした（$name）。時間をおいて、もう一度確かめてください$part"
+        // 長さで重みをつけた平均
+        fun mean(v: (com.example.highwaymode.core.traffic.TrafficItem) -> Double?): Double? {
+            var w = 0.0
+            var sum = 0.0
+            for (it in flow) v(it)?.let { x ->
+                val l = it.length.coerceAtLeast(1.0)
+                w += l
+                sum += l * x
+            }
+            return if (w > 0) sum / w else null
+        }
+        val ratio = mean { it.ratio } ?: 1.0
+        val state = if (ratio < 0.45) "渋滞" else if (ratio < 0.7) "混雑" else "順調"
+        val speed = mean { it.speedKmh }?.let { "約${it.roundToInt()}km/h・" } ?: ""
+        return true to "使えます（$name）\n東名高速 下り 横浜町田IC 付近: いま $speed$state$part"
     }
 
     // ================================================================== 音声の読み取り（Shizuku）
@@ -628,7 +668,8 @@ object SettingsDialogs {
                 .show()
         })
         col.addView(a.label(
-            "走行中に登録すると、その地点と進行方向を記録します（Android Auto では、高速道路を走行中に画面右上のカメラのボタンでも登録できます）。\n" +
+            "走行中に登録すると、その地点と進行方向を記録します（Android Auto では、高速道路を走行中に画面右上のカメラのボタンでも登録できます）。" +
+                "すぐ近く（約 400m 以内）に地図データのオービスがあるときは、登録した位置に置き換わります。\n" +
                 "CSV 形式: 緯度,経度,進行方位(度),制限速度,名称（1 行 1 件、見出し行は任意）。進行方位を入れると、その向きの車線だけに付きます。",
             12f, color = AppTheme.colors.bodyDim
         ).apply { gravity = Gravity.START })

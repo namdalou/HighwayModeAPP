@@ -70,6 +70,7 @@ class TileRepository(
     private var lastBuildMs = 0L
     private var dirty = false
     private var extraCameras: List<OsmNode> = emptyList()
+    private var hiddenCameras: Set<Long> = emptySet()
 
     /** 作業スレッドだけが触る */
     private var store: HwdbStore? = null
@@ -130,11 +131,12 @@ class TileRepository(
         }
     }
 
-    /** 利用者が登録したオービス */
-    fun setUserCameras(list: List<OsmNode>) {
+    /** 利用者が登録したオービスと、「表示しない」にした地図データのオービス */
+    fun setUserCameras(list: List<OsmNode>, hidden: Set<Long>) {
         worker.execute {
             synchronized(lock) {
                 extraCameras = list
+                hiddenCameras = hidden
                 dirty = true
             }
             if (synchronized(lock) { loaded.isNotEmpty() }) rebuild()
@@ -254,14 +256,14 @@ class TileRepository(
     }
 
     private fun rebuild() {
-        val (tiles, cams) = synchronized(lock) {
+        val (tiles, cams, hidden) = synchronized(lock) {
             dirty = false
-            LinkedHashMap(loaded) to extraCameras
+            Triple(LinkedHashMap(loaded), extraCameras, hiddenCameras)
         }
         if (tiles.isEmpty()) return
         val t0 = SystemClock.elapsedRealtime()
         val graph = try {
-            GraphBuilder.build(OsmDataSet.merge(tiles.values, cams), tiles.keys.toSet())
+            GraphBuilder.build(OsmDataSet.merge(tiles.values, cams, hidden), tiles.keys.toSet())
         } catch (e: Exception) {
             Log.e(TAG, "graph build failed", e)
             return

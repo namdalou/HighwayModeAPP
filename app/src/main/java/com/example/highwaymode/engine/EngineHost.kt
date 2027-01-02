@@ -16,6 +16,7 @@ import com.example.highwaymode.core.engine.PowerPolicy
 import com.example.highwaymode.core.graph.RoadGraph
 import com.example.highwaymode.core.model.GpsFix
 import com.example.highwaymode.core.osm.TileId
+import com.example.highwaymode.core.traffic.TrafficMapper
 import com.example.highwaymode.core.traffic.TrafficQuery
 import com.example.highwaymode.core.vehicle.TollCardState
 import com.example.highwaymode.data.AppSettings
@@ -284,9 +285,16 @@ object EngineHost {
         engine = e
         val r = TileRepository(ctx, p, object : TileRepository.Listener {
             override fun onGraph(graph: RoadGraph) {
+                // 渋滞情報を新しい道路に載せ直す計算は、ここ（地図の作業スレッド）で済ませてから渡す（v2.30）
+                val traffic = try {
+                    e.trafficData?.takeIf { !graph.isEmpty }?.let { TrafficMapper.annotate(graph, it) }
+                } catch (ex: Exception) {
+                    Log.e(TAG, "traffic mapping failed", ex)
+                    null
+                }
                 h.post {
                     try {
-                        e.setGraph(graph)
+                        e.setGraph(graph, traffic)
                     } catch (ex: Exception) {
                         Log.e(TAG, "setGraph failed", ex)
                     }
@@ -303,7 +311,7 @@ object EngineHost {
         repo = r
         val cs = UserCameraStore(ctx)
         cameraStore = cs
-        r.setUserCameras(cs.load().map { it.toNode() })
+        r.setUserCameras(cs.load().map { it.toNode() }, p.hiddenCameras)
         h.post {
             sensors = SensorInput(ctx, h, e).also {
                 it.onMotion = { onMotion() }
@@ -445,9 +453,10 @@ object EngineHost {
         repo?.reloadStore()
     }
 
+    /** 登録したオービス・「表示しない」にしたオービスを読み直して、地図に反映する */
     fun reloadUserCameras() {
         val cs = cameraStore ?: return
-        repo?.setUserCameras(cs.load().map { it.toNode() })
+        repo?.setUserCameras(cs.load().map { it.toNode() }, prefs?.hiddenCameras ?: emptySet())
     }
 
     /** 現在地（進行方向つき）をオービスとして登録。@return 登録できたら true */

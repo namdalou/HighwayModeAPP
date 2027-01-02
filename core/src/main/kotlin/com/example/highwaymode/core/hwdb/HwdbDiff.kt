@@ -140,7 +140,7 @@ object HwdbDiff {
 
         /**
          * 利用者向けの短いお知らせ（目録の changes。アプリの「新しい地図データがあります」に出す）。
-         * 変わった地方と、新しい・なくなった・名前の変わった IC・JCT・SA・PA など（各 3 つまで）。
+         * 変わった地方と、新しい・なくなった・名前の変わった IC・JCT・SA・PA など（各 3 つまで）、オービスの数。
          * 描き直しただけの地点（[Named.redrawn]）と、SA・PA・道の駅らしくない名前の区域（[isRestAreaName]）は出さない
          */
         fun notice(): String {
@@ -161,6 +161,11 @@ object HwdbDiff {
             names(rest, { it.type == '+' && it.newName != null && !it.redrawn }, { it.name })?.let { lines.add("新しい SA・PA・道の駅など: $it") }
             names(exits + rest, { it.renamed }, { "${it.oldName} → ${it.newName}" })?.let { lines.add("名前の変わったところ: $it") }
             names(exits + rest, { it.type == '-' && it.oldName != null && !it.redrawn }, { it.name })?.let { lines.add("地図から消えたところ: $it") }
+            // オービスは名前の無いものが多いので、数で出す（v2.30）
+            changes[Kind.CAMERA]?.takeIf { it.total > 0 }?.let { c ->
+                val parts = listOf("追加" to c.added, "削除" to c.removed, "修正" to c.modified).filter { it.second > 0 }.joinToString("・") { "${it.first} ${it.second}" }
+                lines.add("オービス: $parts" + (counts[Kind.CAMERA]?.let { "（いま ${it.new} か所）" } ?: ""))
+            }
             if (lines.size <= 1) lines.add("道路の形・設備などの修正")
             return lines.joinToString("\n")
         }

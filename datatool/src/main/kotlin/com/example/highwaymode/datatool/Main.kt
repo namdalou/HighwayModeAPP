@@ -1,5 +1,6 @@
 package com.example.highwaymode.datatool
 
+import com.example.highwaymode.core.camera.CameraCatalog
 import com.example.highwaymode.core.graph.BypassClassifier
 import com.example.highwaymode.core.hwdb.DatasetBuilder
 import com.example.highwaymode.core.hwdb.HwdbDiff
@@ -22,6 +23,8 @@ import kotlin.system.exitProcess
  *           osmium で絞り込んだ OSM 抽出（Geofabrik の japan-latest.osm.pbf 等）から全国データを作る（推奨・最速）。
  *           主要バイパスの判定の一覧（採用・不採用の区間）を出す。--check-only true なら一覧だけ（データは書かない）。
  *           --meta はメタ情報に足す項目（build-hwdb は元データの時点 osmTimestamp=… を入れる）
+ *           --orbis・--orbis-osm はオービスの補う一覧・OpenStreetMap の直しの一覧（リポジトリの data/）、
+ *           --camera-refs はオービスを通る道路などを元データから取り出したもの（[CameraRefsLoader]）、--camera-report はまとめの書き出し先（v2.30）
  *  overpass --regions all|kanto,chubu|JP-23,... --out japan-highways.hwdb [--endpoint URL]...
  *           Overpass API から都道府県単位で取得して作る（osmium 不要。全国で 30〜90 分程度）
  *  diff     --old 公開中.hwdb --new 新しい.hwdb [--report 記録.txt] [--notice お知らせ.txt] [--env 結果.env]
@@ -73,6 +76,7 @@ private fun usage() {
         HighwayMode 地図データ作成ツール
 
           osm      --in located.osm.gz --out japan-highways.hwdb
+                   [--orbis data/orbis.csv --orbis-osm data/orbis-osm.csv --camera-refs cameras.osm.gz --camera-report 記録.txt]
           overpass --regions all --out japan-highways.hwdb [--endpoint URL]...
                    地域: all / hokkaido tohoku kanto chubu kinki chugoku shikoku kyushu / JP-23 など（カンマ区切り）
           diff     --old 公開中.hwdb --new 新しい.hwdb [--report 記録.txt] [--notice お知らせ.txt] [--env 結果.env]
@@ -130,10 +134,11 @@ private fun buildFromOsm(o: Opts) {
         println("確認だけ（--check-only true）: 地図データは書き出しません")
         return
     }
+    val cams = cameras(o, ds)
     val b = DatasetBuilder()
-    b.add(OsmTileData(ds.roads.values.toList(), ds.junctions.values.toList(), ds.tollBooths.values.toList(), ds.restAreas.values.toList(), ds.pois.values.toList(), ds.cameras.values.toList()))
+    b.add(OsmTileData(ds.roads.values.toList(), ds.junctions.values.toList(), ds.tollBooths.values.toList(), ds.restAreas.values.toList(), ds.pois.values.toList(), cams.cameras))
     val regions = Prefectures.resolve(o.get("regions") ?: "all")
-    val extra = linkedMapOf("builder" to "osm", "input" to input.name)
+    val extra = linkedMapOf("builder" to "osm", "input" to input.name, HwdbFile.META_SEMI_CAMERAS to cams.semiCount.toString())
     for (kv in o.all("meta")) {
         val i = kv.indexOf('=')
         if (i <= 0) throw IllegalArgumentException("--meta はキー=値で指定してください: $kv")
@@ -144,6 +149,26 @@ private fun buildFromOsm(o: Opts) {
     println("作成: ${out.path} (${out.length() / 1024} KB, ${(System.currentTimeMillis() - t0) / 1000} 秒)")
     meta.forEach { (k, v) -> println("  $k = ${v.take(120)}") }
     verify(out)
+}
+
+/**
+ * 地図データに入れるオービスをまとめる（v2.30。[CameraCatalog]）。
+ * 補う一覧・直しの一覧（リポジトリの data/）は、指定したのに無い・書き方がまちがっているときは、作るのをやめる（黙って抜けないように）
+ */
+private fun cameras(o: Opts, ds: OsmDataSet): CameraCatalog.Result {
+    fun text(k: String): String? = o.get(k)?.let { File(it).readText(Charsets.UTF_8) }
+    val entries = text("orbis")?.let { CameraCatalog.parseEntries(it) } ?: emptyList()
+    val fixes = text("orbis-osm")?.let { CameraCatalog.parseFixes(it) } ?: emptyList()
+    val refs = o.get("camera-refs")?.let { CameraRefsLoader.load(File(it)) }
+    val r = CameraCatalog.merge(ds.roads.values, ds.cameras.values, entries, fixes, refs)
+    r.summary.forEach { println(it) }
+    r.warnings.forEach { println("  ※ $it") }
+    r.details.forEach { println("  ・$it") }
+    o.get("camera-report")?.let { path ->
+        val lines = r.summary + r.warnings.map { "  ※ $it" }
+        File(path).writeText(lines.joinToString("\n") + "\n", Charsets.UTF_8)
+    }
+    return r
 }
 
 private fun buildFromOverpass(o: Opts) {
@@ -285,7 +310,7 @@ private fun info(o: Opts) {
 private fun verify(f: File) {
     HwdbFile.open(f).use { hw ->
         println("${f.name}: 版 ${hw.dataVersion}, 作成 ${hw.createdAt}, 範囲 ${hw.meta[HwdbFile.META_COVERAGE]}, タイル ${hw.tileCount}（データあり ${hw.nonEmptyTileCount}）")
-        for (k in listOf("roads", "restAreas", "cameras", "partialTiles")) hw.meta[k]?.let { println("  $k = $it") }
+        for (k in listOf("roads", "restAreas", HwdbFile.META_CAMERAS, HwdbFile.META_SEMI_CAMERAS, "partialTiles")) hw.meta[k]?.let { println("  $k = $it") }
         val t0 = System.currentTimeMillis()
         val n = hw.verifyAll()
         println("  検証 OK: $n タイル（${System.currentTimeMillis() - t0} ms）")

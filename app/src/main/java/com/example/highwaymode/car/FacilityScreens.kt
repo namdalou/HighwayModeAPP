@@ -147,7 +147,7 @@ class FacilityListScreen(carContext: CarContext, private val restOnly: Boolean =
                 row.addText("通過しました")
             } else {
                 val line1 = buildString {
-                    append(Formats.distance(f.distanceM))
+                    append(Formats.distanceOf(f))
                     if (f.type == FacilityType.CAMERA) {
                         f.maxspeedKmh?.let { append("　制限").append(it).append("km/h") }
                     } else {

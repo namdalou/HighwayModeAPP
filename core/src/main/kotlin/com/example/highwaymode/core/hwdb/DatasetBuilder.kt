@@ -142,7 +142,7 @@ class DatasetBuilder {
         meta[HwdbFile.META_LICENSE] = "© OpenStreetMap contributors, ODbL 1.0"
         meta["roads"] = roadCount.toString()
         meta["restAreas"] = restAreaCount.toString()
-        meta["cameras"] = cameraCount.toString()
+        meta[HwdbFile.META_CAMERAS] = cameraCount.toString()
         meta.putAll(extraMeta)
         meta["partialTiles"] = partial.size.toString()
         HwdbFile.write(file, meta, tiles, partial)

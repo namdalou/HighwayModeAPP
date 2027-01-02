@@ -10,7 +10,6 @@ import com.example.highwaymode.core.traffic.FlexPolyline
 import com.example.highwaymode.core.traffic.GooglePolyline
 import com.example.highwaymode.core.traffic.GoogleRoutesTrafficProvider
 import com.example.highwaymode.core.traffic.HereTrafficProvider
-import com.example.highwaymode.core.traffic.TomTomTrafficProvider
 import com.example.highwaymode.core.traffic.TrafficData
 import com.example.highwaymode.core.traffic.TrafficItem
 import com.example.highwaymode.core.traffic.TrafficKind
@@ -69,8 +68,7 @@ class TrafficCameraTest {
         val (jla, jlo) = line(20_000.0, 23_000.0)
         // 対向車線（上り）の同じ区間の渋滞（北行きなので s が減る向き）
         val (ola, olo) = line(23_000.0, 20_000.0, nb = true)
-        // TomTom で座標列が逆向きに届いた下りの事故
-        val (ala, alo) = line(36_500.0, 36_000.0)
+        val (ala, alo) = line(36_000.0, 36_500.0)
         val items = listOf(
             TrafficItem(jla, jlo, TrafficKind.JAM, 0.2, delaySec = 400.0, description = "渋滞"),
             TrafficItem(ola, olo, TrafficKind.JAM, 0.1, description = "上り渋滞"),
@@ -79,19 +77,18 @@ class TrafficCameraTest {
         val p0 = net.sbPoint(1000.0)
         val p = graph.nearby(p0.lat, p0.lon, 20.0) { it.wayId in net.sbWayIds }.first()
         val route = RouteAheadBuilder().build(graph, p.edge, p.offset)
-        val (cla, clo) = line(1000.0, 59_000.0)
-        val data = TrafficData("TomTom", 0L, items, true, cla, clo)
+        val data = TrafficData("HERE", 0L, items)
         val et = TrafficMapper.annotate(graph, data)
         val rt = TrafficMapper.forRoute(route, graph, et, 50.0)
         fun ratioAt(d: Double) = rt.ratio[(d / 50).toInt()]
         assertEquals(0.2, ratioAt(20_500.0), 1e-9) // ルート始点 1km → 道路上 21.5km
-        assertEquals(1.0, ratioAt(10_000.0), 1e-9) // 情報なし＝順調（TomTom は全範囲が対象）
+        assertTrue("何も届いていない区間は「情報なし」", ratioAt(10_000.0).isNaN())
         val jam = rt.events.first { it.kind == TrafficKind.JAM }
         println(String.format(Locale.US, "渋滞の対応づけ: %.0f〜%.0f m（期待 19000〜22000）", jam.start, jam.end))
         assertEquals(19_000.0, jam.start, 120.0)
         assertEquals(22_000.0, jam.end, 120.0)
         assertTrue("上りの渋滞は載らない", rt.events.none { it.description == "上り渋滞" })
-        assertTrue("逆向きの座標列でも下りの事故として載る", rt.events.any { it.kind == TrafficKind.ACCIDENT && it.start in 34_800.0..35_700.0 })
+        assertTrue("下りの事故が載る", rt.events.any { it.kind == TrafficKind.ACCIDENT && it.start in 34_800.0..35_700.0 })
     }
 
     @Test
@@ -104,22 +101,6 @@ class TrafficCameraTest {
         assertEquals(3, hi[0].lat.size)
         assertEquals(TrafficKind.JAM, hi[0].kind)
         assertEquals(5.5 / 27.0, hi[0].ratio!!, 1e-9)
-
-        val tomtom = """{"incidents":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[[138.0,35.0],[138.0,35.01]]},
-            "properties":{"id":"a1","iconCategory":6,"magnitudeOfDelay":3,"events":[{"description":"渋滞","code":101,"iconCategory":6}],
-            "from":"甲府昭和IC","to":"双葉JCT","length":1100.0,"delay":300,"roadNumbers":["E20"]}},
-            {"type":"Feature","geometry":{"type":"Point","coordinates":[138.1,35.1]},"properties":{"id":"a2","iconCategory":8,"magnitudeOfDelay":4,"events":[{"description":"通行止め"}],"delay":null,"length":null}}]}"""
-        val ti = TomTomTrafficProvider.parse(tomtom)
-        assertEquals(2, ti.size)
-        val jam = ti[0].second
-        assertEquals(TrafficKind.JAM, jam.kind)
-        assertEquals(35.0, jam.lat[0], 1e-9)
-        assertEquals(138.0, jam.lon[0], 1e-9)
-        val tFree = 1100.0 / 22.2
-        assertEquals(tFree / (tFree + 300), jam.ratio!!, 1e-9)
-        assertTrue(jam.description!!.contains("甲府昭和IC→双葉JCT"))
-        assertEquals(TrafficKind.CLOSURE, ti[1].second.kind)
-        assertEquals(1, ti[1].second.lat.size)
 
         val poly = GooglePolyline.encode(doubleArrayOf(35.0, 35.01, 35.02, 35.03), doubleArrayOf(138.0, 138.0, 138.0, 138.0))
         val google = """{"routes":[{"distanceMeters":3300,"duration":"600s","staticDuration":"150s","polyline":{"encodedPolyline":"${poly.replace("\\", "\\\\")}"},
