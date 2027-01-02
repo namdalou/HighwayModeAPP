@@ -50,6 +50,8 @@ object AppTheme {
 
     /** ステータスバー・ナビゲーションバーの絵を、地の色に合わせて暗い色・明るい色にする（setContentView のあとに呼ぶ） */
     fun applyBarIcons(a: Activity) {
+        // ライトは地が白く、絵は暗い色なので、ナビゲーションバーに Android が足す半透明の幕は要らない（地のシートを下の端まで見せる）
+        if (Build.VERSION.SDK_INT >= 29) a.window.isNavigationBarContrastEnforced = !light
         if (Build.VERSION.SDK_INT >= 30) {
             val m = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             a.window.insetsController?.setSystemBarsAppearance(if (light) m else 0, m)
@@ -87,7 +89,10 @@ object AppTheme {
     }
 }
 
-/** 設定画面・ダイアログの色。[DARK] はこれまでの色、[LIGHT] はライトテーマ（v2.29）の色 */
+/**
+ * 設定画面・ダイアログの色。[DARK] はこれまでの色、[LIGHT] はライトテーマ（v2.29）の色。
+ * ライトの設定画面の地は、メインの画面と同じ白いシート（[SheetDrawable]。v2.32）で、[bg]・[bar] は 1 色でしか塗れないところに使う
+ */
 class UiColors private constructor(
     val bg: Int,
     /** 画面の上の帯（題名） */
@@ -142,19 +147,19 @@ class UiColors private constructor(
             swatchPicked = 0xFFFFFFFF.toInt()
         )
         val LIGHT = UiColors(
-            bg = 0xFFF5F3FA.toInt(),
-            bar = 0xFFFCFAFE.toInt(),
+            bg = 0xFFFFFFFF.toInt(),
+            bar = 0xFFFFFFFF.toInt(),
             card = 0xFFFFFFFF.toInt(),
-            cardEdge = 0xFFDCE2EE.toInt(),
+            cardEdge = 0xFFD3DBE8.toInt(),
             divider = 0xFFE6EAF2.toInt(),
             title = 0xFF1A2236.toInt(),
             sub = 0xFF5A667D.toInt(),
-            accent = 0xFF0072B0.toInt(),
+            accent = 0xFF006BA8.toInt(),
             ok = 0xFF15803D.toInt(),
             warn = 0xFF935C00.toInt(),
             danger = 0xFFC62828.toInt(),
             thumbOff = 0xFF8C98AB.toInt(),
-            trackOn = 0x800072B0.toInt(),
+            trackOn = 0x80006BA8.toInt(),
             trackOff = 0xFFCBD3E0.toInt(),
             body = 0xFF26324A.toInt(),
             bodyDim = 0xFF5F6B82.toInt(),
@@ -162,7 +167,7 @@ class UiColors private constructor(
             hint = 0xFF6F7B90.toInt(),
             picked = 0xFFE3F1FB.toInt(),
             swatchEdge = 0x33203A5C,
-            swatchPicked = 0xFF0072B0.toInt()
+            swatchPicked = 0xFF006BA8.toInt()
         )
     }
 }

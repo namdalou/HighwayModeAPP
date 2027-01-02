@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.31.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.32.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -22,7 +22,7 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方と、操作のボタンを誰が描くか（`dual/CarTouch`。v2.28・v2.31）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の渋滞情報（`traffic/TomTomTiles`。v2.30、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くの進む向きの線だけ残す `traffic/RouteCorridor`）、地図データに入れるオービスのまとめ方（`camera/CameraCatalog`。v2.30）。**JVM 上でテストできる** |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方と、操作のボタンを誰が描くか（`dual/CarTouch`。v2.28・v2.31）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、ライトテーマの白い地（`color/LightGround`。v2.32）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の渋滞情報（`traffic/TomTomTiles`。v2.30、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くの進む向きの線だけ残す `traffic/RouteCorridor`）、地図データに入れるオービスのまとめ方（`camera/CameraCatalog`。v2.30）。**JVM 上でテストできる** |
 | `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`、テーマごとの色 `ThemeColors`（v2.29））と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`ui/AppTheme`・`ui/HighwayColors`・`ui/SheetDrawable`（スマホの画面のテーマと色。v2.29）、`ui/TrafficText`（渋滞情報の状態の言い方。v2.30）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）・`nav/PromptWatch`（ナビの音声案内が流れたことの検知。v2.29）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`car/CarTheme`（車の画面のテーマ。v2.29）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール。オービスのまわりの道路・取締りの向きを調べる `CameraRefsLoader`（v2.30） |
 | `data/` | オービスの 2 つの一覧（v2.30）：`orbis.csv`（OpenStreetMap にまだ無いもの）・`orbis-osm.csv`（OpenStreetMap にある、撤去されたもの・半固定式のもの） |
@@ -51,8 +51,15 @@
   - 右上のボタン・一覧の絵（白 1 色の絵）は `CarTemplates.icon`（`setTint(CarColor.DEFAULT)`）で、色を Android Auto にまかせる。色を決めずに出すと、ライトの地で白い絵が見えなくなるおそれがある。**新しいボタンの絵もこれを使う**。
   - **スマホの画面**（`ui/AppTheme`）：自動は端末のダークテーマの設定（Android 9 以前は設定が無いのでダーク）。`applyTo` は `AppSettings.apply` のあと・`super.onCreate` の前に呼ぶ。`MainActivity` は `configChanges` に `uiMode` があり、作り直さずに `updateTheme` でその場で塗り替える。ほかの画面は作り直される。起動画面は `Theme.HighwayMode`（夜でないときは `values-notnight-v29`）と `applySplash`（Android 12 以降）。**スタイルの名前 `Theme.HighwayMode`・`.Light`・`.Dark` は変えない**（Android が起動画面のテーマを名前で覚えている）。
   - **色は、DARK と LIGHT の組で持つ**：`PanelColors`・`BarColors`（`ui/HighwayColors`）、`MusicColors`（`spectrum/ThemeColors`）、`UiColors`（`ui/AppTheme`。設定画面・ダイアログ）。**色を足すときは両方に入れ、描くコードに色を直接書かない**。DARK の値は v2.28 と同じ（変えると、これまでの見た目が変わる）。
-  - **ライトでは、部品（`PlayerRenderer`・`PanelRenderer`・`ModeBarRenderer`）は自分の地を塗らない**：持ち主（`DualCarScreen.drawFrame`、スマホは画面の根もとの背景 `SheetDrawable`）が、画面全体に 1 枚の `LightSheet`（左上の淡いピンク → 白 → 右下の淡い水色）を先に塗る（区画ごとに塗ると、境目でグラデーションがとぎれる）。ダークは今までどおり部品が塗る。描く場所を増やすときは、先に地を塗ること（塗らないと前のフレームが残る）。自動の切替のフェードは、ライトでは白。
-  - スペアナの色（`color/LightTones`）：明るい地では上ほど濃くする（ダークと上下が逆）。`soft`（バーの下）・`deep`（バーの上・線）・`accent`（再生ボタン）・`peak` は、選んだ色の色合いのまま、明るさと鮮やかさだけを合わせる（白黒は青みのある灰色）。毎フレーム計算しない（色が変わったときだけ）。「グラデーション」は `ColorFlow` のライト用の輪（`LIGHT_STOPS`・`lightTops`・`lightBottoms`）。アナログメーターの文字盤・ナビの緑の帯・IC などの札・渋滞の赤は、2 つのテーマで同じ。もっと濃く・淡くと言われたら `LightTones` の `soft`・`deep` の範囲と `ColorFlow.LIGHT_STOPS`、地の色は `LightSheet`。見やすさの下限は `LightThemeTest`。
+  - **ライトでは、部品（`PlayerRenderer`・`PanelRenderer`・`ModeBarRenderer`）は自分の地を塗らない**：持ち主（`DualCarScreen.drawFrame`、スマホは画面の根もとの背景 `SheetDrawable`）が、画面全体に 1 枚の `LightSheet`（白い地。下の「ライトの地」）を先に敷く（区画ごとに敷くと、境目で色がとぎれる）。ダークは今までどおり部品が塗る。描く場所を増やすときは、先に地を塗ること（塗らないと前のフレームが残る）。自動の切替のフェードは、ライトでは白。
+  - **ライトの地（v2.32 で作り直し。`color/LightGround`）**：利用者の指示「背景の色を今よりも白をメインの色にし、ピンクや水色のグラデーションは差し色として白の裏にくるようなイメージに。見やすい色が大前提」。v2.31 までは画面全体を左上のピンクから右下の水色へ斜めに塗っていて、真っ白な所が無かった（まん中も薄い紫）。いまは、白い紙（`PAPER`）の裏から、左上の角のピンクと右下の角の水色の円い光（`GLOWS`。外へ向かって (1−t²)² で消える）が透ける形。広がりは画面の広さ（縦 × 横の平方根）から決めるので、どの縦横比でも約 72% がほぼ真っ白・はっきり色が付くのは約 11%。**もっと白く・もっと色をと言われたら `GLOWS` の強さ・半径**（下限・上限は `LightThemeTest`）。
+    - 敷き方：`LightSheet.Painter` が、大きさが変わったときだけ長辺 160 画素の絵を作り、毎フレームは引き伸ばして 1 回描く。**画面いっぱいのグラデーションを毎フレーム塗らない**（v2.31 までのライトは、これで 1 枚を描く時間がダークの約 2 倍だった）。
+    - 設定画面（`SettingsUi.page`）も、ライトでは窓の背景に `SheetDrawable` を 1 枚だけ敷き、上の帯・中身・ステータスバー・ナビゲーションバーは塗らない（透明）。起動画面の地は `window_background_light`（白。`LightSheet.BASE` と同じ色にしておく）。
+  - **スペアナの色（`color/LightTones`。v2.32 で濃さを見直し）**：白い地では上ほど濃くする（ダークと上下が逆）。`soft`（バーの下）・`deep`（バーの上・線）・`accent`（再生ボタン）・`peak` は、選んだ色の色合いのまま、明るさと鮮やかさだけを合わせる（白黒は青みのある灰色）。例外は 2 つ：黄色は緑に濁るので山吹色へ寄せる（`warm`）、暖かい色の下の段は、上の段の色合いから `WARM_SPREAD` 24° までにする（`soft(c, pair)`。「オレンジ」の下の段が「黄色」「ゴールド」と見分けられなかった）。毎フレーム計算しない（色が変わったときだけ）。「グラデーション」は `ColorFlow` のライト用の輪（`LIGHT_STOPS`・`lightTops`・`lightBottoms`）。「虹色」のピークは、どの色にも合う濃い灰色。アナログメーターの文字盤と照明の色・ナビの緑の帯・IC などの札・渋滞の赤は、2 つのテーマで同じ。もっと濃く・淡くと言われたら `soft`・`deep` の範囲と `LIGHT_STOPS`。見やすさの下限は `LightThemeTest`。
+    - 段・点・バーのすき間と縁には、少し透ける白（`SpectrumPainter.PAPER`）を入れる（2 画面でジャケットに重なるところで、絵と混ざらないように。模様の色として入れるので、描く回数は増えない）。
+    - 2 画面でジャケットに重なる部分の白いかすみ（`PlayerRenderer.VEIL`）は、音が出ている間だけ（`stepVeil`：0.15 秒で出て、止まって 0.3 秒たってから 0.5 秒で消える。消えるまで `animating`）。ダークの暗いかげ（`MusicColors.artShade`）は、これまでどおりいつも。
+    - 見本の絵（設定画面・車の一覧）は `SpectrumPainter.setStyleColors` で色を決める（音楽の画面と同じ決め方。「グラデーション」も同じ色になる）。色を選ぶ画面の見本（`SpectrumPickers.swatchDrawable`）は、いまのテーマで実際に出る色。
+    - 調べ方（作業用フォルダ）：スペアナのあり・なしの絵を、色 16 × 表示 8 × ジャケット 6 で描き、映像の圧縮（色だけ縦横半分）・離れて見たぼけ・日中の映り込み（白の 15%）を入れてから、光っている画素と地の明るさの比を測った（LED は 1.36〜1.74 → 1.88〜2.31。いちばん低かった「曲線」は 1.14〜1.52 → 1.46〜1.89。ダークの LED の青は 1.73）。描く重さは、1 枚ごとの時間・塗る面積・模様の作り直し・割り当てを数えて、ダークと比べた。色・地を変えるときは、この 2 つとダークの見比べ（v2.32 は v2.31.0 と 4,354 枚で違い 0）をやり直す。
   - 車のメニューの 3 行目は「スペアナの表示・テーマ」、`CarSpectrumScreen` の 1 段目の 5 行目が「画面のテーマ（押すたびに切り替え）」（題名は変えず、説明に「いま: ○ → 次: △」）。昼・夜の知らせで一覧の見本の絵も替える（`HighwaySession` が、開いているときだけ `invalidate`）。
   - 確かめ方：作業用フォルダのまねた車（下の「画面のタッチ」）に昼・夜の知らせを足し、つないだとき・走行中・続けて何度も・設定で固定・スマホの向き・つなぎ直しで、正しいテーマで描くか、前の色が残らないかを見た。ダークは v2.28 と 1,686 枚で違い 0。
   - 確認用：「車の画面の表示範囲（確認用）」の「テーマ」の行（`CarTheme.report`：設定・Android Auto の知らせ・変わった回数と時刻・いまの読み取り）。
@@ -268,7 +275,7 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.31.0 時点で 223 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.32.0 時点で 228 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
@@ -316,9 +323,17 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.31.0 時点）
+## 実機で未確認の点（v2.32.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.32 で入れたもの:
+
+- ライトテーマの地: 実際の車の画面（明るい所・夜の車内）とスマホで、白が主に見えるか・まぶしすぎないか、角のピンク・水色が薄すぎ・濃すぎないか（画面によって見え方が違う）。800×480 で下に Android Auto の列がある車では、右下の水色の角の一部が列に隠れる。
+- スペアナの色: 16 種類のどれかがまだ見えにくくないか、反対に濃すぎて目立ちすぎないか（v2.26 で「濃い色は目立ちすぎて見えにくい」と言われている）。「曲線」・カーオーディオ 3 種は、ほかの表示より明るさの比が低め（1.5〜2.0）。
+- カクつき: ライトでダークと同じなめらかさになったか（「車の画面の表示範囲（確認用）」の描画の様子を、ライトとダークで比べる）。
+- 2 画面で、一時停止・再生のときの、ジャケットの白いかすみの出方・消え方。
+- 設定画面（ライト）の地: Android の版によって、ステータスバー・ナビゲーションバーの下まで白い地が続くか。
 
 v2.31 で入れたもの:
 

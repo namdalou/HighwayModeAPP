@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.example.highwaymode.core.color.ColorFlow
+import com.example.highwaymode.core.color.LightTones
 import com.example.spectrum.ArtPalette
 import com.example.spectrum.NowPlaying
 import com.example.spectrum.SpectrumEngine
@@ -142,9 +143,6 @@ object SpectrumPickers {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(8f), a.dp(4f), a.dp(8f), a.dp(4f))
         }
-        val bottoms = IntArray(SpectrumEngine.BANDS)
-        val tops = IntArray(SpectrumEngine.BANDS)
-        SpectrumStyle.colorsFor(SpectrumStyle.theme, PREVIEW_ART, bottoms, tops)
         lateinit var dialog: AlertDialog
         for (v in SpectrumStyle.VISUAL_ORDER) {
             val row = LinearLayout(a).apply {
@@ -160,7 +158,7 @@ object SpectrumPickers {
                 }
             }
             val img = ImageView(a).apply {
-                setImageBitmap(renderSample(a, v, bottoms, tops, 132f, 56f))
+                setImageBitmap(renderSample(a, v, 132f, 56f))
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             row.addView(img, LinearLayout.LayoutParams(a.dp(132f), a.dp(56f)))
@@ -199,7 +197,7 @@ object SpectrumPickers {
     }
 
     /** 見本の絵（w×h dp） */
-    private fun renderSample(ctx: Context, visual: Int, bottoms: IntArray, tops: IntArray, wDp: Float, hDp: Float): Bitmap {
+    private fun renderSample(ctx: Context, visual: Int, wDp: Float, hDp: Float): Bitmap {
         val d = ctx.resources.displayMetrics.density
         val bmp = Bitmap.createBitmap((wDp * d).toInt().coerceAtLeast(1), (hDp * d).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -212,7 +210,7 @@ object SpectrumPickers {
         bg.draw(c)
         val p = SpectrumPainter(SpectrumEngine.BANDS)
         p.light = AppTheme.light
-        p.setColors(bottoms, tops)
+        p.setStyleColors(PREVIEW_ART)
         c.scale(d, d)
         p.drawDemo(c, RectF(5f, 5f, wDp - 5f, hDp - 4f), visual, d, 1.35f, 0f, still = true)
         return bmp
@@ -252,8 +250,8 @@ object SpectrumPickers {
         val rest = (columns - order.size % columns) % columns
         repeat(rest) { row?.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f)) }
         grid.addView(TextView(a).apply {
-            text = "どの色も、バーの下を少し濃く・上を少し明るく描きます。「ジャケットの色」は曲ごとにジャケットの色になります。" +
-                "「グラデーション」は、水色・ミント・淡い黄色などの明るい色が、低音から高音へ流れるようにゆっくり変わります（約 1 分で一回り）。" +
+            text = "どの色も、画面のテーマ（ライト・ダーク）に合わせて、見やすい濃さで描きます。「ジャケットの色」は曲ごとにジャケットの色になります。" +
+                "「グラデーション」は、水色・ミント・黄色などの見やすい色が、低音から高音へ流れるようにゆっくり変わります（約 1 分で一回り）。" +
                 "「虹色」は低音の赤から高音の紫までを並べます（色は変わりません）。「好きな色」はカラーコード（#RRGGBB）で指定します。"
             textSize = 12f
             setTextColor(SettingsUi.C_SUB)
@@ -295,38 +293,51 @@ object SpectrumPickers {
         return tile
     }
 
-    /** グラデーションの見本の絵（下 → 上） */
+    /** グラデーションの見本の絵（下 → 上）。いまのスマホの画面のテーマで、バーに使う色（v2.32。v2.31 まではライトでもダークの色だった） */
     fun swatchDrawable(ctx: Context, t: Int, selected: Boolean, custom: Int = SpectrumStyle.customColor): GradientDrawable {
+        val light = AppTheme.light
+        // いくつかの色を並べる見本の色。ライトは、白い背景用の濃さ（バーの上と下の間）に直す
+        fun tone(c: Int) = if (light) SpectrumPainter.mix(LightTones.soft(c), LightTones.deep(c), 0.5f) else c
+        // 1 色の見本（下 → 上）。ライトは SpectrumPainter と同じく、上下を入れ替えて、上ほど濃く
+        fun bar(bottom: Int, top: Int, mid: Int? = null) = GradientDrawable(
+            GradientDrawable.Orientation.BOTTOM_TOP,
+            when {
+                light -> intArrayOf(LightTones.soft(top, bottom), LightTones.deep(bottom))
+                mid != null -> intArrayOf(bottom, mid, top)
+                else -> intArrayOf(bottom, top)
+            }
+        )
         val bottoms = IntArray(SpectrumEngine.BANDS)
         val tops = IntArray(SpectrumEngine.BANDS)
         val g = when (t) {
             SpectrumStyle.THEME_RAINBOW -> {
-                val cols = IntArray(7) { Color.HSVToColor(floatArrayOf(285f * it / 6f, 0.85f, 1f)) }
+                val cols = IntArray(7) { tone(Color.HSVToColor(floatArrayOf(285f * it / 6f, 0.85f, 1f))) }
                 GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, cols)
             }
             SpectrumStyle.THEME_ART -> {
                 // ジャケットの色は、いくつかの色を斜めに並べた見本
                 GradientDrawable(
                     GradientDrawable.Orientation.BL_TR,
-                    intArrayOf(Color.rgb(236, 112, 86), Color.rgb(250, 200, 80), Color.rgb(90, 200, 160), Color.rgb(90, 140, 240))
+                    intArrayOf(tone(Color.rgb(236, 112, 86)), tone(Color.rgb(250, 200, 80)), tone(Color.rgb(90, 200, 160)), tone(Color.rgb(90, 140, 240)))
                 )
             }
             SpectrumStyle.THEME_GRADIENT -> {
                 // 色の輪を 6 か所で拾って、斜めに並べた見本（水色 → 淡い紫 → 桃色 → 淡い黄色 → 若草色 → 青緑）
                 val cols = IntArray(6) {
                     val k = it * ColorFlow.STEPS / 6
-                    SpectrumPainter.mix(ColorFlow.bottoms[k], ColorFlow.tops[k], 0.5f)
+                    if (light) SpectrumPainter.mix(ColorFlow.lightBottoms[k], ColorFlow.lightTops[k], 0.5f)
+                    else SpectrumPainter.mix(ColorFlow.bottoms[k], ColorFlow.tops[k], 0.5f)
                 }
                 GradientDrawable(GradientDrawable.Orientation.TL_BR, cols)
             }
             SpectrumStyle.THEME_CUSTOM -> {
                 val pair = IntArray(2)
                 SpectrumStyle.gradientFor(custom, pair)
-                GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(pair[0], custom, pair[1]))
+                bar(pair[0], pair[1], mid = custom)
             }
             else -> {
                 SpectrumStyle.colorsFor(t, 0, bottoms, tops)
-                GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(bottoms[0], tops[0]))
+                bar(bottoms[0], tops[0])
             }
         }
         g.cornerRadius = ctx.dp(10f).toFloat()
@@ -358,7 +369,7 @@ object SpectrumPickers {
             topMargin = a.dp(10f)
         })
         col.addView(TextView(a).apply {
-            text = "#RRGGBB の形で入れてください（例: #FF6600 オレンジ、#00C8FF 水色、#B060FF 紫）。入れた色を中ほどに、バーの下を少し濃く・上を少し明るく描きます。"
+            text = "#RRGGBB の形で入れてください（例: #FF6600 オレンジ、#00C8FF 水色、#B060FF 紫）。入れた色の色合いのまま、画面のテーマ（ライト・ダーク）に合わせて見やすい濃さで描きます。"
             textSize = 12f
             setTextColor(SettingsUi.C_SUB)
             setPadding(0, a.dp(8f), 0, 0)

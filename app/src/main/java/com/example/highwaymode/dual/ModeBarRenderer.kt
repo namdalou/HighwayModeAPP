@@ -262,7 +262,7 @@ class ModeBarRenderer(var density: Float) {
         val h = r.height()
         val rad = h * 0.22f
         fill.color = if (selected) col.sel else col.seg
-        if (selected) tint(r)
+        if (selected) segTint.apply(r)
         c.drawRoundRect(r, rad, rad, fill)
         fill.shader = null
         if (!selected) {
@@ -284,22 +284,31 @@ class ModeBarRenderer(var density: Float) {
         drawTextCentered(c, label, x, cy, text, Paint.Align.LEFT)
     }
 
-    /** 選んでいるボタン・再生ボタンの地を、左から右へ変わる色にする（ライトテーマだけ。ダークは 1 色のまま） */
-    private fun tint(r: RectF) {
-        if (col.sel == col.selEnd) return
-        if (r.left != tintL || r.right != tintR || tintShader == null) {
-            tintL = r.left
-            tintR = r.right
-            tintShader = LinearGradient(r.left, 0f, r.right, 0f, col.sel, col.selEnd, Shader.TileMode.CLAMP)
+    /**
+     * 選んでいるボタン・再生ボタンの地を、左から右へ変わる色にする（ライトテーマだけ。ダークは 1 色のまま）。
+     * ボタンごとに 1 つ持つ（v2.32。v2.31 までは 2 つのボタンで 1 つを取り合って、描くたびに作り直していた。
+     * ハイウェイだけの画面で曲名を流している間は 1 秒に 60 回）
+     */
+    private inner class Tint {
+        private var l = Float.NaN
+        private var r = Float.NaN
+        private var shader: Shader? = null
+
+        fun apply(b: RectF) {
+            if (col.sel == col.selEnd) return
+            if (b.left != l || b.right != r || shader == null) {
+                l = b.left
+                r = b.right
+                shader = LinearGradient(l, 0f, r, 0f, col.sel, col.selEnd, Shader.TileMode.CLAMP)
+            }
+            // 絵の具の色の濃さ（アルファ）は模様にも掛かるので、塗る前に濃さを戻しておく
+            fill.color = col.sel
+            fill.shader = shader
         }
-        // 絵の具の色の濃さ（アルファ）は模様にも掛かるので、塗る前に濃さを戻しておく
-        fill.color = col.sel
-        fill.shader = tintShader
     }
 
-    private var tintL = Float.NaN
-    private var tintR = Float.NaN
-    private var tintShader: Shader? = null
+    private val segTint = Tint()
+    private val playTint = Tint()
 
     /** 音楽: 音符 / 2画面: 左右に分かれた画面 / ハイウェイ: 道路（路肩の線と中央の破線） */
     private fun drawIcon(c: Canvas, target: Target, x: Float, y: Float, s: Float, fg: Int) {
@@ -495,7 +504,7 @@ class ModeBarRenderer(var density: Float) {
         if (button) {
             rect.set(bx, t, r, b)
             fill.color = col.sel
-            tint(rect)
+            playTint.apply(rect)
             c.drawOval(rect, fill)
             fill.shader = null
             fill.color = col.selText

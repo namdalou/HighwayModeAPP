@@ -14,6 +14,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import com.example.highwaymode.core.color.ColorFlow
 import com.example.highwaymode.core.color.LightTones
 import kotlin.math.ceil
@@ -40,7 +41,7 @@ import kotlin.math.sqrt
  * v2.8 から、どの表示も表示窓（枠・紫の板・ガラスの映り込み）や消えている段を描かず、LED（標準）と同じように
  * 音楽の画面の背景の上にバー（ブロック）だけを描く。
  *
- * ライトテーマ（v2.29。[light]）では、同じ形・同じ動きのまま、色だけを白い背景用にする（[LightTones]。下は淡く・上は濃く）。
+ * ライトテーマ（v2.29。[light]）では、同じ形・同じ動きのまま、色だけを白い背景用にする（[LightTones]。下は明るめ・上は濃いめ）。
  *
  * 座標は呼び出し側の座標（PlayerRenderer の仮想座標）。scale は 1 単位あたりの画素数で、模様の画像を画面の画素に合わせるのに使う。
  * 毎フレームの割り当てはしない（模様・グラデーション・目盛り板は、区画・色・種類が変わったときだけ作り直す）。
@@ -91,13 +92,13 @@ class SpectrumPainter(private val n: Int) {
             colBottom = if (light) ColorFlow.lightBottoms else ColorFlow.bottoms
             colTop = if (light) ColorFlow.lightTops else ColorFlow.tops
         } else if (light) {
-            // 白い背景では上下を入れ替える: 下は淡く（元の上の明るい色から）、上は濃く（元の下の濃い色から）
+            // 白い背景では上下を入れ替える: 下は明るめ（元の上の明るい色から）、上は濃いめ（元の下の濃い色から）
             for (i in 0 until n) {
                 if (i > 0 && bandBottom[i] == bandBottom[i - 1] && bandTop[i] == bandTop[i - 1]) {
                     lightBottom[i] = lightBottom[i - 1]
                     lightTop[i] = lightTop[i - 1]
                 } else {
-                    lightBottom[i] = LightTones.soft(bandTop[i])
+                    lightBottom[i] = LightTones.soft(bandTop[i], bandBottom[i])
                     lightTop[i] = LightTones.deep(bandBottom[i])
                 }
             }
@@ -156,10 +157,30 @@ class SpectrumPainter(private val n: Int) {
         bandsChanged()
     }
 
+    /**
+     * 見本の絵用: 設定で選んでいる色にする。「グラデーション」は、音楽の画面と同じ決め方（[setFlow]）で、呼んだ時刻の色
+     * @param artColor 「ジャケットの色」を選んでいるときの色
+     */
+    fun setStyleColors(artColor: Int) {
+        if (SpectrumStyle.theme == SpectrumStyle.THEME_GRADIENT) {
+            setFlow(ColorFlow.tickAt(SystemClock.uptimeMillis()))
+            return
+        }
+        val bottoms = IntArray(n)
+        val tops = IntArray(n)
+        SpectrumStyle.colorsFor(SpectrumStyle.theme, artColor, bottoms, tops)
+        setColors(bottoms, tops)
+    }
+
     private fun bandsChanged() {
         val mid = colorOf(n / 2)
         // ピークは上の色を白に寄せた色（どの色でも、バーより少し明るく見える）。白い背景では反対に、バーより濃い色
-        peakColor = if (light) mix(LightTones.peak(colTop[mid]), LIGHT_INK, 0.2f) else mix(colTop[mid], Color.WHITE, 0.55f)
+        // （帯ごとに色が違う「虹色」では、どの色の上でも合うように、青みのある濃い灰色）
+        peakColor = when {
+            !light -> mix(colTop[mid], Color.WHITE, 0.55f)
+            uniform || flow -> LightTones.peak(colTop[mid])
+            else -> LightTones.peak(LightTones.deep(Color.WHITE))
+        }
         carAudio.setColors(colBottom[mid], colTop[mid], uniform && CarAudioPainter.isStandard(bandBottom[mid], bandTop[mid]))
         bandsVersion++
     }
@@ -279,7 +300,8 @@ class SpectrumPainter(private val n: Int) {
     private val maxColors = max(n, ColorFlow.STEPS)
 
     /**
-     * 段の模様: 幅 1 画素・高さ = 全段分の画像に、段ごとの色（下の濃い色 → 上の明るい色）と段の隙間（透明）を描く。
+     * 段の模様: 幅 1 画素・高さ = 全段分の画像に、段ごとの色（下の濃い色 → 上の明るい色）と段の隙間（透明。
+     * ライトテーマでは、ジャケットの上でも段が見分けられるように、白い紙 [PAPER]）を描く。
      * 画面の画素と 1 対 1 で重なるよう、描く倍率に合わせて作る（区画・色の表が変わったときだけ）。
      */
     private class SegCache(n: Int) {
@@ -314,6 +336,7 @@ class SpectrumPainter(private val n: Int) {
         val hPx = ceil(rows * unit * scale).toInt().coerceIn(1, 4096)
         val px = IntArray(hPx)
         val total = rows * unit
+        val between = if (light) PAPER else 0
         for (y in 0 until hPx) {
             // 画像の上端からの位置 → 下端（バーの根元）からの位置
             val fromBottom = total - (y + 0.5f) / scale
@@ -321,7 +344,7 @@ class SpectrumPainter(private val n: Int) {
             val within = fromBottom - rr * unit
             px[y] = if (rr in 0 until rows && within < seg) {
                 mix(cb, ct, if (rows > 1) rr.toFloat() / (rows - 1) else 0f)
-            } else 0
+            } else between
         }
         val bmp = try {
             Bitmap.createBitmap(1, hPx, Bitmap.Config.ARGB_8888)
@@ -417,6 +440,7 @@ class SpectrumPainter(private val n: Int) {
     private var bkVer = -1
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PAPER }
 
     /** 区画・色が変わっていたら、グラデーションを捨てる（1 フレームに 1 回） */
     private fun checkBarCache(top: Float, bottom: Float, mirror: Boolean) {
@@ -467,10 +491,10 @@ class SpectrumPainter(private val n: Int) {
                     if (peak[i] > 0.03f) drawMirrorPeak(c, bx, barW, cy, r, peak[i])
                     continue
                 }
-                // にじみ
+                // にじみ（白い背景では、にじむと輪郭がぼやけるだけなので、白い縁にする）
                 barPaint.alpha = 60
                 tmp.set(bx - 0.8f, cy - hh - 0.8f, bx + barW + 0.8f, cy + hh + 0.8f)
-                c.drawRoundRect(tmp, rad + 0.8f, rad + 0.8f, barPaint)
+                c.drawRoundRect(tmp, rad + 0.8f, rad + 0.8f, if (light) paperPaint else barPaint)
                 barPaint.alpha = 255
                 tmp.set(bx, cy - hh, bx + barW, cy + hh)
                 c.drawRoundRect(tmp, rad, rad, barPaint)
@@ -480,7 +504,7 @@ class SpectrumPainter(private val n: Int) {
                 if (bh > 0.6f) {
                     barPaint.alpha = 60
                     tmp.set(bx - 0.9f, base - bh - 0.9f, bx + barW + 0.9f, base)
-                    c.drawRoundRect(tmp, rad + 0.9f, rad + 0.9f, barPaint)
+                    c.drawRoundRect(tmp, rad + 0.9f, rad + 0.9f, if (light) paperPaint else barPaint)
                     barPaint.alpha = 255
                     tmp.set(bx, base - bh, bx + barW, base)
                     c.drawRoundRect(tmp, rad, rad, barPaint)
@@ -535,11 +559,13 @@ class SpectrumPainter(private val n: Int) {
             lineKeyRect.set(r)
             lnVer = bandsVersion
             if (uniform) {
-                lineFill = LinearGradient(0f, r.top, 0f, r.bottom, withAlpha(colTop[0], 170), withAlpha(colBottom[0], 20), Shader.TileMode.CLAMP)
+                // 白い背景では、下へ行くほど透けると地に溶けるので、下も半分ほどの濃さを残す（v2.32）
+                val low = if (light) 120 else 20
+                lineFill = LinearGradient(0f, r.top, 0f, r.bottom, withAlpha(colTop[0], 170), withAlpha(colBottom[0], low), Shader.TileMode.CLAMP)
                 lineStrokeShader = null
             } else {
                 val tops = IntArray(n) { colTop[bandColor[it]] }
-                val cols = IntArray(n) { withAlpha(tops[it], 110) }
+                val cols = IntArray(n) { withAlpha(tops[it], if (light) 140 else 110) }
                 lineFill = LinearGradient(r.left, 0f, r.right, 0f, cols, null, Shader.TileMode.CLAMP)
                 lineStrokeShader = LinearGradient(r.left, 0f, r.right, 0f, tops, null, Shader.TileMode.CLAMP)
             }
@@ -565,12 +591,12 @@ class SpectrumPainter(private val n: Int) {
         stroke.strokeWidth = 1.7f
         c.drawPath(curve, stroke)
         stroke.shader = null
-        // ピークの線（バーの色を白に寄せた色）
+        // ピークの線（バーの色を白に寄せた色。白い背景では濃い色で、細い線が見えるように少し太く）
         for (i in 0 until n) py[i] = r.bottom - peak[i] * h - 1.2f
         buildSmooth(peakCurve, r.left, r.right, false, r.bottom)
         stroke.color = peakColor
-        stroke.alpha = 150
-        stroke.strokeWidth = 1.0f
+        stroke.alpha = if (light) 200 else 150
+        stroke.strokeWidth = if (light) 1.2f else 1.0f
         c.drawPath(peakCurve, stroke)
         stroke.alpha = 255
     }
@@ -642,8 +668,13 @@ class SpectrumPainter(private val n: Int) {
         val bc = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         for (k in 0 until rows) {
-            p.color = mix(colBottom[idx], colTop[idx], if (rows > 1) k.toFloat() / (rows - 1) else 0f)
             val cy = hPx - (k + 0.5f) * rowPx
+            if (light) {
+                // 白い縁（ジャケットの上でも点が見分けられるように）
+                p.color = PAPER
+                bc.drawCircle(pitchPx / 2f, cy, min(rad * scale * 1.3f, pitchPx / 2f), p)
+            }
+            p.color = mix(colBottom[idx], colTop[idx], if (rows > 1) k.toFloat() / (rows - 1) else 0f)
             bc.drawCircle(pitchPx / 2f, cy, rad * scale, p)
         }
         val s = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
@@ -817,7 +848,8 @@ class SpectrumPainter(private val n: Int) {
     }
 
     /**
-     * 照明の色。「スペアナの色に合わせる」で色が「グラデーション」のときは、時間とともに変わる
+     * 照明の色。「スペアナの色に合わせる」で色が「グラデーション」のときは、時間とともに変わる。
+     * メーターは板ごと自分の地を持つので、どちらのテーマでも同じ色（暗い背景用の明るい色）で照らす
      * @param coarseSteps 変わる間隔を長くする（目盛り板を画像に描く端末。作り直しに時間がかかるため）
      */
     private fun lampColor(dark: Boolean, coarseSteps: Boolean): Int = when (SpectrumStyle.meterLight) {
@@ -827,7 +859,7 @@ class SpectrumPainter(private val n: Int) {
         SpectrumStyle.LIGHT_GREEN -> LAMP_GREEN
         SpectrumStyle.LIGHT_THEME -> {
             val mid = colorOf(n / 2)
-            colTop[if (flow && coarseSteps) mid - mid % LAMP_COARSE else mid]
+            if (flow) ColorFlow.tops[if (coarseSteps) mid - mid % LAMP_COARSE else mid] else bandTop[mid]
         }
         else -> if (dark) LAMP_BLUE else LAMP_WARM
     }
@@ -1370,8 +1402,12 @@ class SpectrumPainter(private val n: Int) {
 
         fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
-        /** 白い背景の上の、いちばん濃い色（紺）。ピークの色に混ぜる */
-        private val LIGHT_INK = Color.rgb(36, 48, 84)
+        /**
+         * ライトテーマで、スペアナの部品の間・縁に敷く白い紙（少し透ける白。v2.32）。白い地の上では見えないが、2 画面で
+         * ジャケットに重なるところ・地のピンクや水色の上でも、段や点がはっきり見分けられる。
+         * 段の模様・縁どりの色として入れるので、描く回数は増えない
+         */
+        private val PAPER = Color.argb(200, 255, 255, 255)
 
         /**
          * 表示の種類ごとの、音楽の画面の背景（上・下）。v2.8 から、どの表示も LED（標準）と同じ背景
@@ -1380,8 +1416,8 @@ class SpectrumPainter(private val n: Int) {
          */
         @Suppress("UNUSED_PARAMETER")
         fun screenBackground(style: Int, out: IntArray, light: Boolean = false) {
-            out[0] = if (light) Color.rgb(253, 240, 249) else Color.rgb(14, 42, 58)
-            out[1] = if (light) Color.rgb(230, 243, 255) else Color.rgb(4, 12, 20)
+            out[0] = if (light) Color.rgb(255, 247, 251) else Color.rgb(14, 42, 58)
+            out[1] = if (light) Color.rgb(240, 248, 255) else Color.rgb(4, 12, 20)
         }
     }
 }
