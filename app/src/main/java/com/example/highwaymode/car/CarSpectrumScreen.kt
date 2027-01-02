@@ -214,13 +214,9 @@ class CarSpectrumScreen(carContext: CarContext, private val group: Int = GROUP_T
                 cornerRadius = 10f
                 setBounds(0, 0, SAMPLE_W, SAMPLE_H)
             }.draw(c)
-            val n = SpectrumEngine.BANDS
-            val bottoms = IntArray(n)
-            val tops = IntArray(n)
-            SpectrumStyle.colorsFor(SpectrumStyle.theme, SpectrumPreviewView.SAMPLE_ART, bottoms, tops)
-            val p = SpectrumPainter(n)
+            val p = SpectrumPainter(SpectrumEngine.BANDS)
             p.light = light
-            p.setColors(bottoms, tops)
+            p.setStyleColors(SpectrumPreviewView.SAMPLE_ART)
             // 小さな絵なので、メーターは 1 つを大きく
             p.oneMeter = true
             val s = 1.8f

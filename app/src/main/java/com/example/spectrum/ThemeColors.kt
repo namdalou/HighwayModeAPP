@@ -1,48 +1,45 @@
 package com.example.spectrum
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
+import android.graphics.RectF
+import com.example.highwaymode.core.color.LightGround
 
 /**
- * ライトテーマ（v2.29）の地: 白を基調に、左上の淡いピンクから右下の淡い水色へ、なめらかに変わる 1 枚のシート。
- * 画面全体に 1 枚だけ塗り、その上に音楽・ハイウェイ・下のバーを描く（2 画面でも、地の色が途中で切れない）。
+ * ライトテーマ（v2.29）の地: 白い 1 枚のシート。左上の角からピンク、右下の角から水色が、白の裏から透けて見える
+ * （色は [LightGround]。v2.32 で、白を主の色に作り直した）。
+ * 画面全体に 1 枚だけ敷き、その上に音楽・ハイウェイ・下のバーを描く（2 画面でも、地の色が途中で切れない）。
  * 描き手（PlayerRenderer・PanelRenderer・ModeBarRenderer）は、ライトテーマでは自分の地を塗らない。
- * 塗るのは持ち主（車の画面は DualCarScreen、スマホは画面の根もとの背景 [SheetDrawable]）。
+ * 敷くのは持ち主（車の画面は DualCarScreen、スマホは画面の根もとの背景 [SheetDrawable]）。
  */
 object LightSheet {
 
-    private val COLORS = intArrayOf(
-        Color.rgb(255, 224, 236),   // 淡いピンク
-        Color.rgb(253, 240, 249),   // 白に近いピンク
-        Color.rgb(245, 245, 255),   // 白に近い薄紫
-        Color.rgb(230, 243, 255),   // 白に近い水色
-        Color.rgb(208, 234, 255)    // 淡い水色
-    )
-    private val STOPS = floatArrayOf(0f, 0.30f, 0.52f, 0.74f, 1f)
-
     /** シートのおおよその色（1 色でしか塗れないところ） */
-    val BASE = Color.rgb(247, 244, 253)
+    const val BASE = LightGround.PAPER
 
-    /** 四角 (l, t)-(r, b) に広げたシート（左上から右下へ） */
-    fun shader(l: Float, t: Float, r: Float, b: Float): LinearGradient =
-        LinearGradient(l, t, r, b, COLORS, STOPS, Shader.TileMode.CLAMP)
-
-    /** シートを塗る部品（グラデーションは、大きさが変わったときだけ作り直す。描くスレッドごとに 1 つ持つ） */
+    /**
+     * シートを敷く部品（描くスレッドごとに 1 つ持つ）。
+     * 色の計算は画面の大きさが変わったときに 1 回だけで、小さな絵（長いほうが 160 画素）にしておく。毎フレームは、それを
+     * 引き伸ばして 1 回描くだけ（v2.31 までは、画面全体のグラデーションを毎フレーム計算して塗っていた）
+     */
     class Painter {
-        private val paint = Paint()
-        private var w = 0f
-        private var h = 0f
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val area = RectF()
+        private var picture: Bitmap? = null
 
         fun draw(c: Canvas, width: Float, height: Float) {
-            if (width != w || height != h) {
-                w = width
-                h = height
-                paint.shader = shader(0f, 0f, width, height)
+            var p = picture
+            if (p == null || width != area.right || height != area.bottom) {
+                if (width < 1f || height < 1f) return
+                area.set(0f, 0f, width, height)
+                val g = LightGround.Picture(width.toInt(), height.toInt())
+                p = Bitmap.createBitmap(g.pixels, g.width, g.height, Bitmap.Config.ARGB_8888)
+                p.setHasAlpha(false)
+                picture = p
             }
-            c.drawRect(0f, 0f, width, height, paint)
+            c.drawBitmap(p, null, area, paint)
         }
     }
 }
@@ -68,7 +65,7 @@ internal class MusicColors private constructor(
     val artNote: Int,
     /** 権限の案内などの小さな文 */
     val hint: Int,
-    /** ジャケットのうちスペアナが重なる部分に掛ける色（上は透明、下がこの色） */
+    /** ジャケットのうちスペアナが重なる部分に掛ける色（ダークは、上は透明・下がこの色。ライトの濃さは PlayerRenderer の VEIL） */
     val artShade: Int
 ) {
     companion object {
@@ -98,7 +95,7 @@ internal class MusicColors private constructor(
             artBox = Color.rgb(226, 232, 244),
             artNote = Color.rgb(150, 164, 190),
             hint = Color.rgb(84, 98, 126),
-            artShade = Color.argb(176, 255, 255, 255)
+            artShade = Color.WHITE
         )
     }
 }

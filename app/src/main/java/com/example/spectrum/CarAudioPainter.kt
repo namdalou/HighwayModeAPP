@@ -107,15 +107,16 @@ class CarAudioPainter(private val bands: Int) {
         val f = if (rows > 1) k.toFloat() / (rows - 1) else 0f
         if (!authentic) return mix(tintBottom, tintTop, f)
         if (light) return when (style) {
-            // 白い背景: 同じ並びの色を、上ほど濃く（床・下の段は淡く、白だった段は淡い青に）
-            STYLE_BLUE -> mix(Color.rgb(134, 190, 255), Color.rgb(44, 116, 236), f)
+            // 白い背景: 同じ並びの色を、上ほど濃く（床は青みのある灰色、白だった段は明るい青に）。
+            // 細い段の集まりなので、白い地がすき間から混ざって淡く見える。その分だけ濃いめにする（v2.32）
+            STYLE_BLUE -> mix(Color.rgb(84, 154, 248), Color.rgb(38, 106, 232), f)
             STYLE_STEREO -> when {
-                k == 0 -> Color.rgb(152, 172, 206)
-                f < 0.3f -> Color.rgb(98, 208, 224)
-                f < 0.68f -> Color.rgb(46, 172, 230)
-                else -> Color.rgb(52, 108, 230)
+                k == 0 -> Color.rgb(122, 146, 190)
+                f < 0.3f -> Color.rgb(24, 172, 198)
+                f < 0.68f -> Color.rgb(14, 144, 220)
+                else -> Color.rgb(48, 104, 228)
             }
-            else -> if (f < 0.45f) Color.rgb(156, 190, 236) else Color.rgb(16, 160, 204)
+            else -> if (f < 0.45f) Color.rgb(94, 144, 216) else Color.rgb(0, 140, 190)
         }
         return when (style) {
             // 動画（DPX-990MD）: 点灯している段は明るい水色がかった青（下ほど少し深い青）
@@ -136,8 +137,12 @@ class CarAudioPainter(private val bands: Int) {
      * （外側にはみ出すと枠のように見えるので、はみ出さない）
      */
     private fun hazeColor(style: Int): Int {
+        if (light) {
+            // 白い背景: 下の段の色を混ぜた、ほぼ透けない白（ジャケットに重なるところでも、段が絵に溶けない。v2.32）
+            val tint = if (!authentic) tintBottom else if (style == STYLE_STEREO) Color.rgb(24, 172, 198) else Color.rgb(84, 154, 248)
+            return withAlpha(mix(Color.WHITE, tint, 0.42f), 225)
+        }
         if (!authentic) return withAlpha(tintBottom, 80)
-        if (light) return if (style == STYLE_STEREO) Color.argb(70, 60, 190, 220) else Color.argb(76, 90, 150, 250)
         return if (style == STYLE_STEREO) Color.argb(84, 20, 150, 180) else Color.argb(90, 40, 90, 235)
     }
 
@@ -260,30 +265,23 @@ class CarAudioPainter(private val bands: Int) {
         ) return p.shader
         val hPx = ceil(rows * unit * s).toInt().coerceIn(1, 4096)
         val px = IntArray(hPx)
-        val total = rows * unit
+        // ライトでは 1 画素を縦に 4 つに分けて平均する（白い地では、画素のまん中だけで決めると、細いすき間が出る段と出ない段が
+        // できて、線の並びがふぞろいに見えるため。v2.32）。ダークは、これまでどおり画素のまん中の色
+        val sub = if (light) 4 else 1
         for (y in 0 until hPx) {
-            if (uniformGeom >= 0) {
-                // 台形: 行の位置は rowTop / rowBot（平らな座標の上からの位置。画面の上では等間隔）
-                val v = (y + 0.5f) / s
-                var c = 0
-                for (k in 0 until rows) {
-                    if (v >= rowTop[k] && v < rowBot[k]) {
-                        c = litColor(style, k, rows)
-                        // ステレオの段は二重線（上下の細い線が明るく、間は少し暗い）
-                        if (style == STYLE_STEREO && k > 0) {
-                            val u = (v - rowTop[k]) / (rowBot[k] - rowTop[k])
-                            if (u > 0.36f && u < 0.64f) c = if (light) mix(c, Color.WHITE, 0.55f) else mix(c, Color.rgb(10, 60, 80), 0.45f)
-                        }
-                        break
-                    }
-                }
-                px[y] = c
-                continue
+            var n = 0
+            var cr = 0
+            var cg = 0
+            var cb = 0
+            for (q in 0 until sub) {
+                val c = rowColorAt((y + (q + 0.5f) / sub) / s, style, rows, unit, segH, uniformGeom >= 0)
+                if (c == 0) continue
+                n++
+                cr += Color.red(c)
+                cg += Color.green(c)
+                cb += Color.blue(c)
             }
-            val fromBottom = total - (y + 0.5f) / s
-            val rr = floor(fromBottom / unit).toInt()
-            val within = fromBottom - rr * unit
-            px[y] = if (rr in 0 until rows && within < segH) litColor(style, rr, rows) else 0
+            if (n > 0) px[y] = Color.argb(255 * n / sub, cr / n, cg / n, cb / n)
         }
         val bmp = try {
             Bitmap.createBitmap(1, hPx, Bitmap.Config.ARGB_8888)
@@ -302,6 +300,26 @@ class CarAudioPainter(private val bands: Int) {
         p.auth = authentic
         p.geom = uniformGeom
         return p.shader
+    }
+
+    /** 模様の上端から v の位置の色（段のすき間は 0） */
+    private fun rowColorAt(v: Float, style: Int, rows: Int, unit: Float, segH: Float, trapezoid: Boolean): Int {
+        if (!trapezoid) {
+            val fromBottom = rows * unit - v
+            val k = floor(fromBottom / unit).toInt()
+            return if (k in 0 until rows && fromBottom - k * unit < segH) litColor(style, k, rows) else 0
+        }
+        // 台形: 行の位置は rowTop / rowBot（平らな座標の上からの位置。画面の上では等間隔）
+        for (k in 0 until rows) {
+            if (v < rowTop[k] || v >= rowBot[k]) continue
+            val c = litColor(style, k, rows)
+            if (style != STYLE_STEREO || k == 0) return c
+            // ステレオの段は二重線（上下の細い線がはっきりした色で、間は背景に寄せた色）
+            val u = (v - rowTop[k]) / (rowBot[k] - rowTop[k])
+            if (u <= 0.36f || u >= 0.64f) return c
+            return if (light) mix(c, Color.WHITE, 0.40f) else mix(c, Color.rgb(10, 60, 80), 0.45f)
+        }
+        return 0
     }
 
     /** 台形用の模様の位置: 模様の 1 画素 = 1/s 単位、模様の上端 = v 0 */
@@ -441,7 +459,7 @@ class CarAudioPainter(private val bands: Int) {
         hazePaint.color = hazeColor(STYLE_BLUE)
         peakPaint.color = when {
             !light -> Color.rgb(228, 242, 255)
-            authentic -> Color.rgb(22, 62, 158)
+            authentic -> Color.rgb(20, 76, 196)
             else -> lightPeak
         }
         for (j in 0 until m) {
@@ -509,7 +527,7 @@ class CarAudioPainter(private val bands: Int) {
         litPaint.shader = lit
         hazePaint.color = hazeColor(STYLE_STEREO)
         peakPaint.color = when {
-            light -> if (authentic) Color.rgb(26, 72, 186) else lightPeak
+            light -> if (authentic) Color.rgb(24, 74, 194) else lightPeak
             authentic -> Color.rgb(88, 148, 255)
             else -> mix(tintTop, Color.WHITE, 0.35f)
         }
@@ -542,7 +560,8 @@ class CarAudioPainter(private val bands: Int) {
         val unit = (area.height() / 40f).coerceAtLeast(1.0f)
         val rows = floor(area.height() / unit).toInt()
         if (rows < 4) return
-        val segH = unit * 0.84f
+        // 線のすき間は 16%。ライトでは、小さな画面でも線に見えるように、1 画素より細くはしない
+        val segH = if (light) min(unit * 0.84f, unit - 1f / scale).coerceAtLeast(unit * 0.6f) else unit * 0.84f
         val base = area.bottom
         val pitch = area.width() / m
         val barW = pitch * 0.8f

@@ -53,6 +53,13 @@ class PlayerRenderer {
         private const val OVERLAY_FROM = 0.32f
         /** 横長の区画で案内を出すとき（ジャケットが小さめなので、上の方から重ねてスペアナの高さを取る。v2.17.1） */
         private const val OVERLAY_FROM_WIDE = 0.25f
+        /** ライトテーマの、スペアナに重なるジャケットにかける白い霧の濃さ（上から下へ。0〜255）と位置（v2.32） */
+        private val VEIL = intArrayOf(0, 44, 138, 190, 255)
+        private val VEIL_AT = floatArrayOf(0f, 0.12f, 0.32f, 0.55f, 1f)
+        /** 白い霧が出るまで・音が止まってから消え始めるまで・消えるまでの時間（秒） */
+        private const val VEIL_IN_SEC = 0.15f
+        private const val VEIL_HOLD_SEC = 0.3f
+        private const val VEIL_OUT_SEC = 0.5f
         private const val RISE_TAU = 0.012f
         private const val FALL_PER_SEC = 4.0f
 
@@ -790,9 +797,14 @@ class PlayerRenderer {
     val animating: Boolean
         get() {
             if (waveAmp > 0.05f || painter.animating) return true
-            for (i in 0 until n) if (target[i] > 0.01f || level[i] > 0.01f || peak[i] > 0.01f) return true
-            return false
+            return sounding() || (light && veilMoving)
         }
+
+    /** 音が出ている（バーかピークが見えている、またはこれから伸びる） */
+    private fun sounding(): Boolean {
+        for (i in 0 until n) if (target[i] > 0.01f || level[i] > 0.01f || peak[i] > 0.01f) return true
+        return false
+    }
 
     /** ダークテーマの背景（v2.8 から、どの表示の種類も同じ） */
     private fun drawBackground(c: Canvas, l: Float, t: Float, w: Int, h: Int, style: Int) {
@@ -819,6 +831,7 @@ class PlayerRenderer {
         frameDt = dtFrames
         updateAccent(dtFrames, nowMs)
         updateBarColors(nowMs)
+        if (light) stepVeil()
 
         val aspect = if (h > 0) w.toFloat() / h else 1f
         // カーナビの案内（ナビ中）
@@ -1247,19 +1260,43 @@ class PlayerRenderer {
     /**
      * スペアナを重ねる 2 画面（v2.17）: ジャケットのうちスペアナが重なる部分を、下へ行くほど少し暗くする
      * （明るいジャケットでもバーが見えるように。枠や板は描かない。上は元のジャケットのまま）。
-     * ライトテーマでは、暗くする代わりに白くする（バーの色が白い背景用なので）
+     * ライトテーマでは、暗くする代わりに白くする（バーの色が白い背景用なので）。下の端は白い地に溶けるまで白くするので、
+     * 音が出ていない間（一時停止など）は霧を消して、ジャケットを全部見せる（[stepVeil]）
      */
     private fun drawArtShade(c: Canvas) {
         val a = lay.art
         val top = max(a.top, lay.spec.top)
-        if (a.bottom - top < 4f) return
+        if (a.bottom - top < 4f || (light && veil <= 0f)) return
         if (top != shadeTop || a.bottom != shadeBottom) {
             shadeTop = top
             shadeBottom = a.bottom
-            shadePaint.shader = LinearGradient(0f, top, 0f, a.bottom, SpectrumPainter.withAlpha(col.artShade, 0), col.artShade, Shader.TileMode.CLAMP)
+            shadePaint.shader = if (light) {
+                // 白い霧: 上の端はすぐ濃くなり、下の端では白い地に溶ける（v2.32）
+                LinearGradient(0f, top, 0f, a.bottom, IntArray(VEIL.size) { SpectrumPainter.withAlpha(col.artShade, VEIL[it]) }, VEIL_AT, Shader.TileMode.CLAMP)
+            } else {
+                LinearGradient(0f, top, 0f, a.bottom, SpectrumPainter.withAlpha(col.artShade, 0), col.artShade, Shader.TileMode.CLAMP)
+            }
         }
-        c.drawRect(a.left, top, a.right, a.bottom, shadePaint)
+        shadePaint.alpha = if (light) (255 * veil + 0.5f).toInt() else 255
+        // ライトでは下へ 1 画素だけ余分に（ジャケットの下の端の画素が、細い線になって残らないように）
+        c.drawRect(a.left, top, a.right, if (light) a.bottom + 1f / scale else a.bottom, shadePaint)
     }
+
+    /** ライトテーマの白い霧の濃さ（0〜1）を進める: 音が出ている間だけ出し、止まったら少し待ってから、なめらかに消す（v2.32） */
+    private fun stepVeil() {
+        val dt = frameDt / 60f
+        val on = sounding()
+        quietSec = if (on) 0f else quietSec + dt
+        veil = when {
+            on -> min(1f, veil + dt / VEIL_IN_SEC)
+            quietSec < VEIL_HOLD_SEC -> veil
+            else -> max(0f, veil - dt / VEIL_OUT_SEC)
+        }
+        veilMoving = if (on) veil < 1f else veil > 0f
+    }
+    private var veil = 0f
+    private var quietSec = 0f
+    private var veilMoving = false
     private val shadePaint = Paint()
     private var shadeTop = Float.NaN
     private var shadeBottom = Float.NaN

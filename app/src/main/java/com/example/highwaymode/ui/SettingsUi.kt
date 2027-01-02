@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -107,16 +108,20 @@ class SettingsUi(private val a: Activity) {
      * @return 中身を入れる列
      */
     fun page(title: String, subtitle: String?, onBack: () -> Unit): LinearLayout {
-        // 上の帯と同じ色にして、画面の端まで描く端末ではステータスバーの下も帯の色に
+        val light = AppTheme.light
+        // ダーク: 上の帯と同じ色にして、画面の端まで描く端末ではステータスバーの下も帯の色に。
+        // ライト: メインの画面と同じ白いシート（隅のピンク・水色が白の裏から透ける）を、窓の背景に 1 枚だけ敷く。
+        // ステータスバーの下から画面の下の端まで続くように、上の帯・中身・2 つのバーは地を塗らない（v2.32）
         val root = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(C_BAR)
+            if (!light) setBackgroundColor(C_BAR)
         }
+        if (light) a.window.setBackgroundDrawable(SheetDrawable())
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(6), dp(16), dp(6))
-            setBackgroundColor(C_BAR)
+            if (!light) setBackgroundColor(C_BAR)
         }
         bar.addView(TextView(a).apply {
             text = "←"
@@ -148,6 +153,8 @@ class SettingsUi(private val a: Activity) {
         }
         bar.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
         root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        // ライトは帯と中身の地がつながっているので、境目に細い線
+        if (light) root.addView(View(a).apply { setBackgroundColor(C_DIVIDER) }, LinearLayout.LayoutParams(MATCH, max(1, dp(1))))
 
         val content = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -159,7 +166,7 @@ class SettingsUi(private val a: Activity) {
             // 番号を付けておくと、画面を作り直しても（テーマを変えた・スマホを回した）、見ていた場所に戻る
             id = android.R.id.list
             isFillViewport = true
-            setBackgroundColor(C_BG)
+            if (!light) setBackgroundColor(C_BG)
         }
         scroll.addView(holder, FrameLayout.LayoutParams(MATCH, WRAP))
         root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -175,12 +182,12 @@ class SettingsUi(private val a: Activity) {
             insets
         }
         a.setContentView(root)
-        if (AppTheme.light) {
-            // 明るい地では、ステータスバーなどの地を上の帯と同じ色に、絵を暗い色にする（ダークは、これまでどおり端末の標準）
+        if (light) {
+            // ステータスバーなどは透明にしてシートを見せ、絵を暗い色にする（ダークは、これまでどおり端末の標準）
             @Suppress("DEPRECATION")
-            a.window.statusBarColor = C_BAR
+            a.window.statusBarColor = Color.TRANSPARENT
             @Suppress("DEPRECATION")
-            a.window.navigationBarColor = C_BAR
+            a.window.navigationBarColor = Color.TRANSPARENT
             AppTheme.applyBarIcons(a)
         }
         return content
