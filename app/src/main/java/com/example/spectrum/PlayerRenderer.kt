@@ -59,6 +59,9 @@ class PlayerRenderer {
         /** 案内の帯（スペアナの区画の上を使うとき）とスペアナの間 */
         private const val GUIDE_GAP = 5f
 
+        /** 操作ボタンを描かない画面（[controls]）の、ボタンの場所 */
+        private val NO_BUTTON = RectF()
+
         /** 長い曲名などの流し表示: 先頭で止める時間 / 末尾で止める時間 / 流す速さ(仮想座標/秒) */
         private const val MARQUEE_HOLD_START_MS = 3000L
         private const val MARQUEE_HOLD_END_MS = 1500L
@@ -220,6 +223,8 @@ class PlayerRenderer {
     }
     private val landscape = landscapeLayout(400f)
     private var landscapeCache: Layout? = null
+    private var landscapeW = 0
+    private var landscapeH = 0
 
     /**
      * 縦画面: 幅 240 固定、高さは実際の画面比率に合わせる(縦長スマホでも余白が出ないように)。
@@ -229,7 +234,7 @@ class PlayerRenderer {
      */
     private fun portraitLayout(vh: Float): Layout {
         val midTop = 100f
-        val midBottom = vh - 74f
+        val midBottom = if (controls) vh - 74f else vh - 32f
         val gap = 10f
         val artSize = ((midBottom - midTop - gap) * 0.56f).coerceIn(96f, 168f)
         val specTop = midTop + artSize + gap
@@ -237,13 +242,13 @@ class PlayerRenderer {
             vw = 240f, vh = vh,
             art = RectF(120f - artSize / 2, midTop, 120f + artSize / 2, midTop + artSize),
             spec = RectF(10f, specTop, 230f, midBottom),
-            specOnly = RectF(10f, 40f, 230f, vh - 74f),
+            specOnly = RectF(10f, 40f, 230f, midBottom),
             textX = 34f, textRight = 228f, iconX = 12f,
             titleY = 34f, albumY = 60f, artistY = 86f,
             titleSize = 17f, subSize = 15f,
-            prev = RectF(52f, vh - 61f, 80f, vh - 33f),
-            play = RectF(95f, vh - 62f, 145f, vh - 32f),
-            next = RectF(160f, vh - 61f, 188f, vh - 33f),
+            prev = button(52f, vh - 61f, 80f, vh - 33f),
+            play = button(95f, vh - 62f, 145f, vh - 32f),
+            next = button(160f, vh - 61f, 188f, vh - 33f),
             seekX0 = 50f, seekX1 = 190f, seekY = vh - 16f,
             timeY = vh - 12f, timeSize = 9f,
             seekTouch = RectF(44f, vh - 28f, 196f, vh),
@@ -252,6 +257,66 @@ class PlayerRenderer {
         )
     }
     private var portraitCache: Layout? = null
+
+    /**
+     * 操作ボタンを描かない横長の画面（v2.31。[controls] = false。Android Auto が描くボタンで操作する車）: 幅は横画面と同じ決め方、高さは画面いっぱい。
+     * 右上の隅（いつも出ている Android Auto のボタン。cornerW × cornerH）を空けて、その左に曲名・アルバム名・アーティスト名、
+     * 下にジャケット（左）とスペアナ（右。操作ボタンが無い分だけ高い）、いちばん下に再生位置のバー
+     */
+    private fun openLayout(vw: Float, vh: Float, cornerW: Float, cornerH: Float): Layout {
+        val m = (vw * 0.045f).coerceIn(18f, 28f)
+        val right = vw - m
+        val titleSize = 17f
+        val subSize = 14f
+        // 文字はボタンの左。狭すぎるときは、ボタンの下に横いっぱい
+        val beside = min(right, vw - cornerW - 8f)
+        val below = cornerH > 0f && beside - (m + 20f) < 110f
+        val titleY = (if (below) cornerH else 6f) + titleSize
+        val albumY = titleY + subSize + 5f
+        val artistY = albumY + subSize + 5f
+        val seekY = vh - 16f
+        val midTop = max(artistY + 10f, cornerH + 6f)
+        val midBottom = seekY - 14f
+        // ジャケットの下端は、スペアナの下端（バーの根もと）にそろえる
+        val a = min(midBottom - midTop, vw * 0.38f)
+        return Layout(
+            vw = vw, vh = vh,
+            art = RectF(m, midBottom - a, m + a, midBottom),
+            spec = RectF(m + a + 18f, midTop, right, midBottom),
+            specOnly = RectF(m, max(12f, cornerH + 6f), right, midBottom),
+            textX = m + 22f, textRight = if (below) right else beside, iconX = m,
+            titleY = titleY, albumY = albumY, artistY = artistY,
+            titleSize = titleSize, subSize = subSize,
+            prev = NO_BUTTON, play = NO_BUTTON, next = NO_BUTTON,
+            seekX0 = m + 62f, seekX1 = right - 70f, seekY = seekY,
+            timeY = seekY + 4f, timeSize = 11f,
+            seekTouch = RectF(m + 56f, seekY - 12f, right - 64f, vh),
+            hintY = seekY + 4f,
+            segUnit = 5.5f, gain = 1.0f, noiseFloor = 0.03f,
+            timeMargin = m
+        )
+    }
+
+    /** 操作ボタンの場所（描かない画面では空） */
+    private fun button(l: Float, t: Float, r: Float, b: Float): RectF = if (controls) RectF(l, t, r, b) else NO_BUTTON
+
+    /**
+     * 操作ボタン（再生・前の曲・次の曲）を描く。false にすると描かず、その分だけジャケットとスペアナを大きくする
+     * （v2.31。画面にさわっても届かない車では、Android Auto が描くボタンで操作する。押せないボタンは描かない）
+     */
+    var controls = true
+        set(v) {
+            if (field == v) return
+            field = v
+            clearLayouts()
+        }
+
+    private fun clearLayouts() {
+        landscapeCache = null
+        portraitCache = null
+        splitCaches.fill(null)
+        soloLay = null
+    }
 
     /**
      * 2 画面（車の画面・スマホ横画面の左側。Spectrum 4 : ハイウェイ 5）用: 幅 400 固定、高さは区画の比率に合わせる。
@@ -293,7 +358,7 @@ class PlayerRenderer {
         val playH = if (roomy) 50f else 44f
         val ctrlCy = seekY - 17f - playH / 2
         val side = playH * 0.92f
-        val midBottom = ctrlCy - playH / 2 - 9f
+        val midBottom = if (controls) ctrlCy - playH / 2 - 9f else seekY - 15f
 
         // 案内の帯（ナビ中）: いちばん上に横いっぱい
         val g = if (guide) RectF(m, 8f, right, 8f + (vh * 0.19f).coerceIn(52f, 104f)) else null
@@ -355,9 +420,9 @@ class PlayerRenderer {
             textX = textX, textRight = right, iconX = iconX,
             titleY = titleY, albumY = albumY, artistY = artistY,
             titleSize = titleSize, subSize = subSize,
-            prev = RectF(130f - side * 1.55f, ctrlCy - side / 2, 130f - side * 0.55f, ctrlCy + side / 2),
-            play = RectF(200f - playH, ctrlCy - playH / 2, 200f + playH, ctrlCy + playH / 2),
-            next = RectF(270f + side * 0.55f, ctrlCy - side / 2, 270f + side * 1.55f, ctrlCy + side / 2),
+            prev = button(130f - side * 1.55f, ctrlCy - side / 2, 130f - side * 0.55f, ctrlCy + side / 2),
+            play = button(200f - playH, ctrlCy - playH / 2, 200f + playH, ctrlCy + playH / 2),
+            next = button(270f + side * 0.55f, ctrlCy - side / 2, 270f + side * 1.55f, ctrlCy + side / 2),
             seekX0 = 66f, seekX1 = 334f, seekY = seekY,
             timeY = seekY + 4f, timeSize = 11f,
             seekTouch = RectF(60f, seekY - 13f, 340f, vh),
@@ -406,7 +471,7 @@ class PlayerRenderer {
         val prev = RectF(play.left - 8f - side, cy - side / 2, play.left - 8f, cy + side / 2)
         // 中段: ジャケット（左）とスペアナ
         val midTop = g.bottom + 6f
-        val midBottom = min(textTop, play.top) - 8f
+        val midBottom = (if (controls) min(textTop, play.top) else textTop) - 8f
         val a = (midBottom - midTop).coerceIn(40f, 170f + 30f * k)
         val art = RectF(m, midTop, m + a, midTop + a)
         val spec = if (overlay) RectF(m, midTop + a * OVERLAY_FROM_WIDE, right, midBottom)
@@ -416,10 +481,10 @@ class PlayerRenderer {
             art = art,
             spec = spec,
             specOnly = RectF(m, midTop, right, midBottom),
-            textX = m + 30f, textRight = prev.left - 10f, iconX = m,
+            textX = m + 30f, textRight = if (controls) prev.left - 10f else right, iconX = m,
             titleY = titleY, albumY = albumY, artistY = artistY,
             titleSize = titleSize, subSize = subSize,
-            prev = prev, play = play, next = next,
+            prev = if (controls) prev else NO_BUTTON, play = if (controls) play else NO_BUTTON, next = if (controls) next else NO_BUTTON,
             seekX0 = 66f, seekX1 = 334f, seekY = seekY,
             timeY = seekY + 4f, timeSize = 11f,
             seekTouch = RectF(60f, seekY - 12f, 340f, vh),
@@ -444,6 +509,9 @@ class PlayerRenderer {
     // ---- スペアナの本数・段数のもとになる「音楽だけの画面」（v2.26）
     private var soloW = 0
     private var soloH = 0
+    /** 音楽だけの画面の右上の隅で、Android Auto のボタンのために空けておく大きさ [px]（v2.31。[controls] = false のときだけ使う） */
+    private var cornerW = 0f
+    private var cornerH = 0f
     /** 音楽だけの画面の配置と、1 単位あたりの画素数（大きさが変わったときだけ作り直す） */
     private var soloLay: Layout? = null
     private var soloScale = 1f
@@ -458,11 +526,16 @@ class PlayerRenderer {
      * （利用者の車で 0.89 と 1.53）、2 画面だけブロックが小さく・多くなっていた（38 本 × 20 段 → 41 本 × 32 段）。
      * v2.26 からは、2 画面でも**そのときの音楽だけの画面と同じ本数・段数**で描く（[drawSpectrum]）。
      * 知らせが無ければ（0）、いまの区画を音楽だけの画面とみなす
+     * @param freeW 音楽だけの画面の右上の隅で、Android Auto のボタンのために空けておく幅 [px]（v2.31。[controls] = false のときだけ）
+     * @param freeH 同じく高さ [px]
      */
-    fun setSoloSize(w: Int, h: Int) {
-        if (w == soloW && h == soloH) return
+    fun setSoloSize(w: Int, h: Int, freeW: Float = 0f, freeH: Float = 0f) {
+        if (w == soloW && h == soloH && freeW == cornerW && freeH == cornerH && (soloLay != null || w <= 0 || h <= 0)) return
+        if (freeW != cornerW || freeH != cornerH) landscapeCache = null
         soloW = w
         soloH = h
+        cornerW = freeW
+        cornerH = freeH
         val sl = if (w > 0 && h > 0) soloLayout(w, h) else null
         soloLay = sl
         if (sl != null) soloScale = min(w / sl.vw, h / sl.vh)
@@ -470,7 +543,15 @@ class PlayerRenderer {
 
     /** 音楽だけの画面の配置（区画 w×h 画素。縦長なら縦、ほかは横） */
     private fun soloLayout(w: Int, h: Int): Layout =
-        if (h > w) portraitLayout(portraitVh(w, h)) else landscapeLayout(landscapeVw(w, h))
+        if (h > w) portraitLayout(portraitVh(w, h)) else wideLayout(w, h)
+
+    /** 横長の音楽だけの画面の配置。操作ボタンを描かない画面は、高さも区画いっぱいに使う（[openLayout]） */
+    private fun wideLayout(w: Int, h: Int): Layout {
+        val vw = landscapeVw(w, h)
+        if (controls) return landscapeLayout(vw)
+        val k = min(w / vw, h / 214f)
+        return openLayout(vw, h / k, cornerW / k, cornerH / k)
+    }
 
     private fun portraitVh(w: Int, h: Int): Float = (240f * h / w).coerceIn(380f, 560f)
     private fun landscapeVw(w: Int, h: Int): Float = (214f * (if (h > 0) w.toFloat() / h else 1f)).coerceIn(400f, 640f)
@@ -756,9 +837,14 @@ class PlayerRenderer {
             if (pc != null && pc.vh == vh) pc else portraitLayout(vh).also { portraitCache = it }
         } else {
             // 横画面: 幅を画面の比率に合わせる（横に長い画面でも左右に余白を出さない）
-            val vw = landscapeVw(w, h)
             val lc = landscapeCache
-            if (lc != null && lc.vw == vw) lc else landscapeLayout(vw).also { landscapeCache = it }
+            if (lc != null && w == landscapeW && h == landscapeH) {
+                lc
+            } else {
+                landscapeW = w
+                landscapeH = h
+                wideLayout(w, h).also { landscapeCache = it }
+            }
         }
         inSplit = large || soloW != w || soloH != h
         scale = min(w / lay.vw, h / lay.vh)
@@ -1371,6 +1457,7 @@ class PlayerRenderer {
 
     /** Android Auto 風の大きいボタン: 再生/一時停止は丸いボタン、前/次は大きいアイコン */
     private fun drawControls(c: Canvas) {
+        if (!controls) return
         shape.style = Paint.Style.FILL
 
         // 再生/一時停止

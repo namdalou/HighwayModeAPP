@@ -55,6 +55,19 @@ class PanelRenderer(var density: Float) {
      * ボタンが出る・隠れるときは、車の画面がこの値を少しずつ変えて一覧をなめらかに動かす
      */
     var topRightReserveH: Float = 0f
+
+    // ---- 画面にさわっても届かない車（v2.31。操作は Android Auto が描く右上のボタンだけ。DualCarScreen・DualGeometry.carHostButtons）
+    /** 並べ方（null なら、区画の大きさから決める） */
+    var form: PanelForm? = null
+    /** ページ送りのボタン（［︿ この先］など）を描く。false なら、その分だけ一覧の行を高くする */
+    var pageButtons: Boolean = true
+    /** 右上にいつも出ているボタンの下端（区画の上端から）[px]。横に長い並びの左の欄だけは、上端から使う */
+    var fixedTop: Float = 0f
+    /** 横に長い並びの左の欄の下に空けておく高さ [px]（車の画面が、再生中の曲を描く） */
+    var infoReserve: Float = 0f
+    /** 一覧の右に空けておく幅 [px]（操作した直後だけ右端に出るボタンの列の分。車の画面が少しずつ変えて、なめらかに動かす） */
+    var rightReserve: Float = 0f
+
     var overlayMessage: String? = null
 
     class Hit(val rect: RectF, val facility: FacilityView?, val button: Int)
@@ -216,13 +229,14 @@ class PanelRenderer(var density: Float) {
         }
         panelTop = t0
         val w0 = r0 - l0
-        val h0 = b0 - t0
-        val mode = PanelForm.choose(w0, h0, density, minRowDp, showButtons)
+        val mode = form ?: PanelForm.choose(w0, b0 - t0, density, minRowDp, showButtons)
+        // 右上のボタンがいつも出ている車（v2.31）: 横に長い並びの左の欄は、ボタンと重ならないので上端から使う。ほかの並びは、全部をボタンの下に
+        val h0 = b0 - t0 - (if (mode == PanelForm.WIDE) 0f else fixedTop)
         val landscape = mode != PanelForm.PORTRAIT
-        val pad = if (landscape) (h0 * 0.014f).coerceIn(dp(4f), dp(8f)) else dp(PanelForm.PORTRAIT_PAD_DP)
+        val pad = if (landscape) PanelForm.pad(h0, density) else dp(PanelForm.PORTRAIT_PAD_DP)
         val left = l0 + pad
         val right = r0 - pad
-        val top = t0 + pad
+        val top = b0 - h0 + pad
         val bottom = b0 - pad
         if (right - left < dp(100f) || bottom - top < dp(90f)) return
 
@@ -232,13 +246,13 @@ class PanelRenderer(var density: Float) {
         when (mode) {
             PanelForm.WIDE -> {
                 // 左: 路線・注意・渋滞・この先の路線・制限速度と車速 ／ 右（運転席側）: 施設の一覧
-                val infoW = ((right - left) * 0.37f).coerceIn(dp(200f), dp(420f))
+                val infoW = PanelForm.infoWidth(right - left, density)
                 val gap = dp(12f)
-                drawInfoColumn(c, s, left, top, left + infoW, bottom, nowMs)
+                drawInfoColumn(c, s, left, top, left + infoW, bottom - infoReserve, nowMs)
                 fill.color = col.divider
                 val dx = left + infoW + gap / 2
                 c.drawRect(dx - dp(0.75f), top + dp(4f), dx + dp(0.75f), bottom - dp(4f), fill)
-                drawMainArea(c, s, left + infoW + gap, top, right, bottom, PanelForm.WIDE)
+                drawMainArea(c, s, left + infoW + gap, if (fixedTop > 0f) t0 + fixedTop + pad else top, right, bottom, PanelForm.WIDE)
             }
             PanelForm.MEDIUM -> drawMainArea(c, s, left, top, right, bottom, PanelForm.MEDIUM)
             PanelForm.PORTRAIT -> {
@@ -445,8 +459,10 @@ class PanelRenderer(var density: Float) {
         return t
     }
 
-    private fun drawMainArea(c: Canvas, s: HighwaySnapshot?, l: Float, t0: Float, r: Float, b: Float, mode: PanelForm) {
+    private fun drawMainArea(c: Canvas, s: HighwaySnapshot?, l: Float, t0: Float, rFull: Float, b: Float, mode: PanelForm) {
         val landscape = mode != PanelForm.PORTRAIT
+        // 右端に出ている間だけのボタン（v2.31）の分だけ、右を空ける
+        val r = rFull - rightReserve.coerceIn(0f, (rFull - l) * 0.4f)
         // 下の段の高さ（横長: 自車・路線・出典・制限速度・車速。横に長い画面は速度を左の欄に出すので低く）
         val bottomH = when (mode) {
             PanelForm.MEDIUM -> ((b - t0) * 0.13f).coerceIn(dp(30f), dp(50f))
@@ -472,24 +488,39 @@ class PanelRenderer(var density: Float) {
 
         // ---- ページ送りの帯（ここに右上のボタンが重なる）・一覧の範囲
         val list = itemsFor(s)
-        val pageBarH = if (landscape) ((b - t0) * 0.10f).coerceIn(dp(30f), dp(46f)) else dp(PanelForm.PORTRAIT_PAGE_BAR_DP)
+        val pageBarH = when {
+            !pageButtons -> 0f
+            landscape -> ((b - t0) * 0.10f).coerceIn(dp(30f), dp(46f))
+            else -> dp(PanelForm.PORTRAIT_PAGE_BAR_DP)
+        }
         val pbTop = t
-        t += pageBarH + (if (landscape) dp(5f) else dp(PanelForm.PORTRAIT_PAGE_GAP_DP))
+        if (pageButtons) t += pageBarH + (if (landscape) dp(5f) else dp(PanelForm.PORTRAIT_PAGE_GAP_DP))
         // 2 画面の右側: 注意の帯はページ送りの下に（横に長い画面は左の欄に出す）
         if (mode == PanelForm.MEDIUM) t = drawBanners(c, s, l, t, r, b - t0, landscape = true, withData = true)
         val markerH = if (landscape) bottomH else dp(PanelForm.PORTRAIT_MARKER_DP)
-        val listTop = t
         val rowsBottom = b - markerH
-        val areaH = rowsBottom - listTop
         val rowLeft = l + (if (landscape) dp(40f) else dp(38f))
-        val (n, rowH) = rowsFor(areaH, landscape, r - rowLeft)
+        // 行の数は、右を空けていないときの幅で決める（ボタンが出るたびに行の数が変わらないように）
+        val rowW = rFull - rowLeft
+        // ページ送りの無い画面（v2.31）: 一覧より先に渋滞・通行止めなどがあるときだけ、1 行で知らせる
+        // （横に長い画面は左の欄に出す）
+        if (!pageButtons && mode != PanelForm.WIDE && beyondTrouble(list, rowsFor(rowsBottom - t, landscape, rowW).first) != null) {
+            val h = ((b - t0) * 0.07f).coerceIn(dp(20f), dp(32f))
+            val step = h + dp(4f)
+            // 1 行出すと行の数が減ることがあるので、出したあとの行の数で見直す
+            beyondTrouble(list, rowsFor(rowsBottom - t - step, landscape, rowW).first)?.let { drawBeyond(c, it, l, t, r, t + h) }
+            t += step
+        }
+        val listTop = t
+        val areaH = rowsBottom - listTop
+        val (n, rowH) = rowsFor(areaH, landscape, rowW)
         val pages = max(1, (list.size + n - 1) / n)
         pageCount = pages
         val pg = page.coerceIn(0, pages - 1)
         if (pg != page) page = pg
         val from = min(pg * n, list.size)
         val shown = list.subList(from, min(from + n, list.size))
-        drawPageBar(c, s, list, pg, pages, from + shown.size, l, pbTop, r - pageBarRightReserve, pbTop + pageBarH)
+        if (pageButtons) drawPageBar(c, s, list, pg, pages, from + shown.size, l, pbTop, r - pageBarRightReserve, pbTop + pageBarH)
 
         // ---- 道路の帯（下=現在地。先のページでは下端を点線にする）
         val stripX = l + (if (landscape) dp(17f) else dp(16f))
@@ -1063,24 +1094,41 @@ class PanelRenderer(var density: Float) {
         if (from >= list.size) {
             return (if (s.routeTruncated) "前方の地図データを読み込み中…" else "この先の施設はありません") to col.pageText
         }
-        val rest = list.subList(from, list.size)
-        val ev = rest.firstOrNull { it.type != FacilityType.CAMERA && (it.closedBefore || it.jamBeforeM >= 200 || it.slowBeforeM >= 300 || it.trafficNote != null) }
-        if (ev != null) {
-            val what = when {
-                ev.closedBefore -> "通行止"
-                ev.jamBeforeM >= 200 -> "渋滞${Formats.distance(ev.jamBeforeM)}"
-                ev.slowBeforeM >= 300 -> "混雑${Formats.distance(ev.slowBeforeM)}"
-                else -> ev.trafficNote ?: "交通情報"
-            }
-            val color = when {
-                ev.closedBefore || ev.jamBeforeM >= 1000 -> col.jamText
-                else -> col.slowText
-            }
-            return "$what（${ev.displayName}の手前）" to color
-        }
-        val nx = rest.first()
+        beyondTrouble(list, from)?.let { return it }
+        val nx = list[from]
         val name = nx.displayName + if (nx.noExit) "（出口なし）" else ""
         return "$name ${Formats.distance(nx.distanceM)}" to cSub
+    }
+
+    /** 表示中の範囲より先の、いちばん手前の渋滞・事故・通行止め（無ければ null） */
+    private fun beyondTrouble(list: List<FacilityView>, from: Int): Pair<String, Int>? {
+        if (from >= list.size) return null
+        val ev = list.subList(from, list.size).firstOrNull {
+            it.type != FacilityType.CAMERA && (it.closedBefore || it.jamBeforeM >= 200 || it.slowBeforeM >= 300 || it.trafficNote != null)
+        } ?: return null
+        val what = when {
+            ev.closedBefore -> "通行止"
+            ev.jamBeforeM >= 200 -> "渋滞${Formats.distance(ev.jamBeforeM)}"
+            ev.slowBeforeM >= 300 -> "混雑${Formats.distance(ev.slowBeforeM)}"
+            else -> ev.trafficNote ?: "交通情報"
+        }
+        val color = when {
+            ev.closedBefore || ev.jamBeforeM >= 1000 -> col.jamText
+            else -> col.slowText
+        }
+        return "$what（${ev.displayName}の手前）" to color
+    }
+
+    /** 一覧に出ている施設より先の渋滞・通行止めなどを、1 行で知らせる（押せない表示。ページ送りの無い画面だけ。v2.31） */
+    private fun drawBeyond(c: Canvas, trouble: Pair<String, Int>, l: Float, t: Float, r: Float, b: Float) {
+        rect.set(l, t, r, b)
+        fill.color = col.softBg
+        c.drawRoundRect(rect, dp(5f), dp(5f), fill)
+        val msg = "この先 ${trouble.first}"
+        val maxW = r - l - dp(16f)
+        textNormal.color = trouble.second
+        textNormal.textSize = fitSize(textNormal, msg, maxW, (b - t) * 0.66f, minScale = 0.7f)
+        drawTextCentered(c, ellipsize(textNormal, msg, maxW), l + dp(8f), (t + b) / 2, textNormal, Paint.Align.LEFT)
     }
 
     private fun drawButtonBg(c: Canvas, r: RectF, enabled: Boolean) {

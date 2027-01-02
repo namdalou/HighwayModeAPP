@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 車の画面: 再生・一時停止（押すたびに切り替わる） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.5,5.5v13l9.5,-6.5zM14,5.5h2.6v13h-2.6zM18.8,5.5h2.6v13h-2.6z" />
+</vector>

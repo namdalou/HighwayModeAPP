@@ -4,16 +4,53 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /*
- * 車の画面（Android Auto）のタッチ操作の決まり（v2.28）。Android に依存しない判断だけをここに置く（DualCarScreen が使う）。
+ * 車の画面（Android Auto）のタッチ操作の決まり（v2.28・v2.31）。Android に依存しない判断だけをここに置く（DualCarScreen が使う）。
  *
  * 利用者の報告「800×480 で右に Android Auto の列がある車で、下部の［音楽］［2画面］［ハイウェイ］を押しても反応しない」。
  *
- *  - Car App Library の決まりでは、画面のタッチ（タップ・ドラッグ）は、テンプレートの「地図の操作」のボタンに Action.PAN を
- *    入れたアプリにだけ届く（https://developer.android.com/training/cars/apps/library/interact-map ）。v2.27 までは入れておらず、
+ *  - Car App Library の説明では、画面のタッチ（タップ・ドラッグ）は、テンプレートの「地図の操作」のボタンに Action.PAN を
+ *    入れたアプリに届く（https://developer.android.com/training/cars/apps/library/interact-map ）。v2.27 までは入れておらず、
  *    入れなくても届く車と、届かない車があった → PAN を入れる（PanProbe）
- *  - 右上のボタンを 1 つに減らすかどうか（v2.18）を「どれかの車でタップが届いた」だけで決めていたので、別の車で届いたあとは、
- *    届かない車でも［画面切替］［メニュー］が出ず、車の画面から切り替える方法が無くなっていた → 車（画面）ごとに覚える（CarScreenKey）
+ *  - **PAN を入れても届かない車がある**（v2.28 を入れた利用者の車で確かめた。描画面 710×480・タッチ画面あり・PAN 入りで、
+ *    何回押してもタップ 0 回。ほかのアプリの、Android Auto が描くボタンは効く）。資料にも「車によっては、この知らせは来ない。
+ *    必要な操作はボタンで用意すること」とある（SurfaceCallback・NavigationTemplate の説明）。アプリから届くようにする方法は無いので、
+ *    タップが一度も届いていない画面では、操作を Android Auto が描くボタンだけで行う（v2.31。[CarButtons]・DualGeometry.carHostButtons）
+ *  - どちらの形にするかは、車（画面）ごとに覚える（CarScreenKey）。全部の車で 1 つの記録にしていた v2.27 までは、別の車で届いたあと、
+ *    届かない車でも［画面切替］［メニュー］が出ず、車の画面から切り替える方法が無くなっていた
  */
+
+/**
+ * 車の画面の操作ボタンを、どちらが描くか（v2.31）。
+ *  - Android Auto: 画面の右上（テンプレートのボタン）。アプリが描いた画面にさわっても届かない車でも押せる
+ *  - アプリ: 画面の下のバー・再生ボタンなど。さわると届く車で使う（v2.30 までは、届かない車でもこちらだった）
+ */
+object CarButtons {
+    /** 設定の番号（変えない）。自動: 画面のタップが届いたことのある画面だけ、アプリのボタンにする */
+    const val AUTO = 0
+    const val HOST = 1
+    const val SCREEN = 2
+    val LABELS = listOf("自動（標準）", "いつも右上（Android Auto のボタン）", "いつも画面の下")
+
+    /** @param touchSeen この車の画面に、タップが届いたことがある */
+    fun useHost(setting: Int, touchSeen: Boolean): Boolean = when (setting) {
+        HOST -> true
+        SCREEN -> false
+        else -> !touchSeen
+    }
+
+    /** いまの画面構成のときに、切り替え先として右上に並べる 2 つ（並ぶ順はいつも 音楽 → 2画面 → ハイウェイ） */
+    fun targets(now: DualLayout): List<DualLayout> = DualLayout.values().filter { it != now }
+
+    /**
+     * 画面の大きさだけが分かった時点で（左右の端の知らせが落ち着く前に）、この車の画面にタップが届いたことがあるとみなすか。
+     * つないだ直後に、違う形の画面が一瞬出ないようにするための見当（正しい見分けは、端が落ち着いてから [CarScreenKey] で）
+     * @param size [CarScreenKey.size]
+     * @param last 最後に使った車の画面
+     * @param seen タップが届いたことのある画面
+     */
+    fun guessTouch(size: String, last: String, seen: Set<String>): Boolean =
+        if (CarScreenKey.sameSize(last, size)) last in seen else seen.any { CarScreenKey.sameSize(it, size) }
+}
 
 /**
  * 車の画面の見分け。タップが届いたか・PAN のボタンが出るかを、車（画面）ごとに覚えるための名前。
@@ -32,8 +69,14 @@ object CarScreenKey {
         if (left >= width * RAIL) rail.append('L')
         if (width - right >= width * RAIL) rail.append('R')
         if (height - bottom >= height * RAIL) rail.append('B')
-        return "${width}x$height@$dpi" + (if (rail.isEmpty()) "" else "-$rail")
+        return size(width, height, dpi) + (if (rail.isEmpty()) "" else "-$rail")
     }
+
+    /** 名前のうち、描画面の大きさの部分（左右の端が分かる前でも決まる） */
+    fun size(width: Int, height: Int, dpi: Int): String = "${width}x$height@$dpi"
+
+    /** 名前 [key] の画面が、大きさ [size] の画面か */
+    fun sameSize(key: String, size: String): Boolean = key == size || key.startsWith("$size-")
 }
 
 /**
@@ -133,23 +176,40 @@ class PanProbe(private val density: Float) {
 
     /**
      * 描くときに使う左右の端。PAN のボタンのために狭くなっている間（外して知らせが来るまで）は、入れる前の端を返す
-     * （一瞬だけ画面の並びが変わって見えないように）
+     * （一瞬だけ画面の並びが変わって見えないように）。
+     * @param icons 「地図の操作」に、このアプリのボタン（メニュー・前の曲など）も入れている（v2.31。[CarButtons]）。
+     *   そのボタンの列の分だけ片側が狭くなり続けるので、ずっと入れる前の端を使う（ボタンが出ている間は、描く側が列の分だけ空ける）
      */
-    fun left(left: Int, right: Int): Int = if (holding(left, right)) baseL else left
+    fun left(left: Int, right: Int, icons: Boolean = false): Int = if (holding(left, right, icons)) baseL else left
 
-    fun right(left: Int, right: Int): Int = if (holding(left, right)) baseR else right
+    fun right(left: Int, right: Int, icons: Boolean = false): Int = if (holding(left, right, icons)) baseR else right
 
-    private fun holding(left: Int, right: Int) = (state == State.CHECK || state == State.BACK) && narrowed(left, right)
+    private fun holding(left: Int, right: Int, icons: Boolean) = when {
+        state == State.WAIT -> false
+        // 縦に並びきらないボタンは 2 列になる
+        icons -> narrowed(left, right, MAX_COLUMNS_DP)
+        else -> (state == State.CHECK || state == State.BACK) && narrowed(left, right)
+    }
 
-    /** 片側だけ、ボタン 1 列分だけ狭くなった */
-    private fun narrowed(left: Int, right: Int): Boolean {
+    /**
+     * 右端に入れたこのアプリのボタン（v2.31）の列の分だけ、入れる前より狭くなっている幅 [px]。
+     * 右側なら正、左側（左端に出る車）なら負、狭くなっていなければ 0
+     */
+    fun side(left: Int, right: Int): Int = when {
+        state == State.WAIT || !narrowed(left, right, MAX_COLUMNS_DP) -> 0
+        same(left - baseL) -> baseR - right
+        else -> baseL - left
+    }
+
+    /** 片側だけ、ボタンの列の分だけ狭くなった */
+    private fun narrowed(left: Int, right: Int, maxDp: Float = MAX_BUTTON_DP): Boolean {
         val l = left - baseL
         val r = baseR - right
-        return (same(l) && button(r)) || (same(r) && button(l))
+        return (same(l) && button(r, maxDp)) || (same(r) && button(l, maxDp))
     }
 
     private fun same(px: Int) = abs(px) <= SAME_DP * density
-    private fun button(px: Int) = px >= MIN_BUTTON_DP * density && px <= MAX_BUTTON_DP * density
+    private fun button(px: Int, maxDp: Float) = px >= MIN_BUTTON_DP * density && px <= maxDp * density
 
     private fun move(s: State, nowMs: Long) {
         state = s
@@ -162,6 +222,7 @@ class PanProbe(private val density: Float) {
         /** PAN のボタンの列の幅（丸いボタンと余白）の範囲 [dp] */
         private const val MIN_BUTTON_DP = 40f
         private const val MAX_BUTTON_DP = 140f
+        private const val MAX_COLUMNS_DP = 220f
         /** これより小さい違いは、動いていないとみなす [dp] */
         private const val SAME_DP = 6f
     }

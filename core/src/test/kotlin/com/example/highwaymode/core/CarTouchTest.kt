@@ -1,5 +1,6 @@
 package com.example.highwaymode.core
 
+import com.example.highwaymode.core.dual.CarButtons
 import com.example.highwaymode.core.dual.CarScreenKey
 import com.example.highwaymode.core.dual.DualGeometry
 import com.example.highwaymode.core.dual.DualLayout
@@ -12,7 +13,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 車の画面（Android Auto）のタッチの受け取り方（v2.28。DualCarScreen が使う判断） */
+/** 車の画面（Android Auto）のタッチの受け取り方と、操作のボタンをどちらが描くか（v2.28・v2.31。DualCarScreen が使う判断） */
 class CarTouchTest {
 
     /** 利用者の車（800×480、右に Android Auto の列。密度 1.125）の左右の端 */
@@ -162,5 +163,72 @@ class CarTouchTest {
             DualGeometry.car(800f, 480f, 14f, 696f, 0f, DualLayout.MUSIC, true, d, bottom = 452f),
             DualGeometry.car(800f, 480f, 14f, 696f, 0f, DualLayout.HIGHWAY, true, d, bottom = 452f)
         )) assertTrue(g.bar!!.contains(g.snapX(600f), g.snapY(1279f)))
+    }
+
+    // ================================================================== 画面にさわっても届かない車（v2.31）
+
+    @Test
+    fun hostButtons_untilATapArrives() {
+        // 自動: タップが一度も届いていない画面は、Android Auto のボタンで操作する
+        assertTrue(CarButtons.useHost(CarButtons.AUTO, touchSeen = false))
+        assertFalse(CarButtons.useHost(CarButtons.AUTO, touchSeen = true))
+        // 設定で決めたときは、届いたかどうかによらない
+        for (seen in listOf(false, true)) {
+            assertTrue(CarButtons.useHost(CarButtons.HOST, seen))
+            assertFalse(CarButtons.useHost(CarButtons.SCREEN, seen))
+        }
+        // 保存した番号と、設定画面の名前の並び
+        assertEquals(listOf(0, 1, 2), listOf(CarButtons.AUTO, CarButtons.HOST, CarButtons.SCREEN))
+        assertEquals(3, CarButtons.LABELS.size)
+        // 右上に並べるのは、いまの画面を除いた 2 つ（並ぶ順は変えない）
+        assertEquals(listOf(DualLayout.SPLIT, DualLayout.HIGHWAY), CarButtons.targets(DualLayout.MUSIC))
+        assertEquals(listOf(DualLayout.MUSIC, DualLayout.HIGHWAY), CarButtons.targets(DualLayout.SPLIT))
+        assertEquals(listOf(DualLayout.MUSIC, DualLayout.SPLIT), CarButtons.targets(DualLayout.HIGHWAY))
+    }
+
+    @Test
+    fun guessTouch_beforeTheScreenIsKnown() {
+        val deaf = "710x480@180"
+        val front = "800x480@160-B"
+        val seen = setOf(front, "1280x720@200")
+        val size = CarScreenKey.size(800, 480, 160)
+        // 最後に使った画面と同じ大きさ: その画面の記録のとおり
+        assertTrue(CarButtons.guessTouch(size, front, seen))
+        assertFalse(CarButtons.guessTouch("710x480@180", deaf, seen))
+        // 別の車に乗り換えた: 同じ大きさの画面で、届いたことがあるか
+        assertTrue(CarButtons.guessTouch(size, deaf, seen))
+        assertFalse(CarButtons.guessTouch("710x480@180", front, seen))
+        // 同じ 800×480 でも、最後に使った方（右に列のある、届かない車）を優先する
+        assertFalse(CarButtons.guessTouch(size, "800x480@160-R", seen))
+        // 入れたばかり（記録なし）
+        assertFalse(CarButtons.guessTouch(size, "", emptySet()))
+        // 大きさの部分が途中まで同じだけの名前と取り違えない
+        assertFalse(CarScreenKey.sameSize("1280x720@2000-L", "1280x720@200"))
+        assertTrue(CarScreenKey.sameSize("1280x720@200-L", "1280x720@200"))
+    }
+
+    @Test
+    fun ownButtonsOnTheEdge_doNotMoveThePicture() {
+        // 右端にメニューなどを入れると、その列（約 80dp）の分だけ、知らせてくる表示範囲が狭くなる
+        val p = PanProbe(d)
+        assertEquals("決める前は、知らせてきた端のまま", r - 90, p.right(l, r - 90, icons = true))
+        assertEquals(0, p.side(l, r - 90))
+        p.start(true, l, r, 0)
+        for (col in listOf(70, 90, 200)) {
+            assertEquals("$col: 描くのは入れる前の端", r, p.right(l, r - col, icons = true))
+            assertEquals(l, p.left(l, r - col, icons = true))
+            assertEquals("$col: 列の幅", col, p.side(l, r - col))
+        }
+        // 左端に出る車
+        assertEquals(l, p.left(l + 90, r, icons = true))
+        assertEquals(-90, p.side(l + 90, r))
+        // ボタンが隠れた・右端にボタンを入れていないとき・別の理由で大きく狭くなったとき（カードが横に並んだなど）は、知らせてきた端のまま
+        assertEquals(0, p.side(l, r))
+        assertEquals(r - 90, p.right(l, r - 90))
+        assertEquals(r - 300, p.right(l, r - 300, icons = true))
+        assertEquals(0, p.side(l, r - 300))
+        // 車の画面の見分けも、右端の自分のボタンで変わらない
+        assertEquals("710x480@180", CarScreenKey.of(710, 480, 180, p.left(l, r - 90, true), p.right(l, r - 90, true), 452))
+        assertNotEquals("710x480@180", CarScreenKey.of(710, 480, 180, l, r - 90, 452))
     }
 }

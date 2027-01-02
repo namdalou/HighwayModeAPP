@@ -49,9 +49,6 @@ object DualMode {
     var changedByUser: Boolean = false
         private set
 
-    /** 下部の切替バーを出すか（対象エリア内、または手動で音楽以外にしているとき） */
-    val barVisible: Boolean get() = highwayActive || layout != DualLayout.MUSIC
-
     private val presence = HighwayPresence()
     private val listeners = CopyOnWriteArraySet<Listener>()
     private var prefs: Prefs? = null
@@ -106,17 +103,6 @@ object DualMode {
     fun select(l: DualLayout) {
         if (!onMain { select(l) }) return
         if (setLayout(l, byUser = true)) notifyListeners()
-    }
-
-    /** 「画面切替」ボタン: 2画面 → ハイウェイ → 音楽 → 2画面 … */
-    fun cycle() {
-        select(
-            when (layout) {
-                DualLayout.SPLIT -> DualLayout.HIGHWAY
-                DualLayout.HIGHWAY -> DualLayout.MUSIC
-                DualLayout.MUSIC -> DualLayout.SPLIT
-            }
-        )
     }
 
     /** 自動切替の設定を変えたとき（オンにしたら、いまの状況に合わせる）。音楽に戻るまでの時間もここで反映 */

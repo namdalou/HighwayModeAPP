@@ -17,6 +17,7 @@ import com.example.highwaymode.R
 import com.example.highwaymode.TrackingService
 import com.example.highwaymode.alerts.AlertManager
 import com.example.highwaymode.core.backup.SettingsArchive
+import com.example.highwaymode.core.dual.CarButtons
 import com.example.highwaymode.core.dual.DualLayout
 import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.data.AppSettings
@@ -120,9 +121,9 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         // ---- 画面の切り替え
         val sw = ui.section(
             c, "画面の切り替え",
-            "高速道路・有料道路・都市高速・主要バイパスに入って 5 秒で切り替わります。IC のランプ・料金所・JCT・SA/PA では戻りません。下のバーでいつでも切り替えられます。"
+            "高速道路・有料道路・都市高速・主要バイパスに入って 5 秒で切り替わります。IC のランプ・料金所・JCT・SA/PA では戻りません。下のバー（車によっては画面の右上のボタン）でいつでも切り替えられます。"
         )
-        val layouts = arrayOf("2画面（左に音楽・右にハイウェイ）", "ハイウェイだけ", "自動で切り替えない（下のバーで切り替える）")
+        val layouts = arrayOf("2画面（左に音楽・右にハイウェイ）", "ハイウェイだけ", "自動で切り替えない（ボタンで切り替える）")
         lateinit var exitRow: SettingsUi.Row
         ui.choiceRow(sw, "高速道路に入ったときの画面", layouts, layoutIndex()) { which ->
             when (which) {
@@ -366,6 +367,16 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             "車の画面で、ボタンとハイウェイの一覧が重なるときは「少し多め」「多め」に"
         ) {
             prefs.stripExtra = it
+            AppSettings.changed(this)
+        }
+        ui.choiceRow(
+            aa, "車の画面の操作ボタン",
+            CarButtons.LABELS.toTypedArray(), prefs.carButtons,
+            "画面の下のボタンや再生ボタンを押しても反応しない車では、Android Auto が画面の右上に出すボタンで操作します" +
+                "（画面の切り替え・再生・次の曲。「音楽」「ハイウェイ」に切り替えた直後は、右端にメニューなども出ます）。" +
+                "自動では、画面のタッチが届いたことのある車だけ、画面の下のボタンにします。"
+        ) {
+            prefs.carButtons = it
             AppSettings.changed(this)
         }
         ui.choiceRow(
@@ -854,7 +865,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             音楽（Spectrum）とハイウェイモードを 1 つにまとめたアプリです。
 
             ・高速道路の外: 再生中の曲（ジャケット・曲名・操作）とスペクトラムアナライザーを表示します。
-            ・高速道路・有料道路・都市高速・主要バイパス（名豊道路・名阪国道など）に入ると、自動で 2 画面（左に音楽、右にハイウェイモード）に切り替わり、出ると音楽の画面に戻ります。下のバーでいつでも切り替えられます。
+            ・高速道路・有料道路・都市高速・主要バイパス（名豊道路・名阪国道など）に入ると、自動で 2 画面（左に音楽、右にハイウェイモード）に切り替わり、出ると音楽の画面に戻ります。下のバー（車によっては画面の右上のボタン）でいつでも切り替えられます。
             ・ハイウェイモード: 前方の IC / JCT / SA / PA / スマート IC / 本線料金所までの距離と到着予定時刻、SA/PA の設備、ETC 専用、渋滞・事故・通行止め、オービスを表示します。
             ・Android Auto に対応しています（車速・ETC カード・燃料の情報も使います）。
 

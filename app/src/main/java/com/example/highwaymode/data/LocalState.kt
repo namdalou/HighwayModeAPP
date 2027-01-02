@@ -1,6 +1,7 @@
 package com.example.highwaymode.data
 
 import android.content.Context
+import com.example.highwaymode.core.dual.CarButtons
 
 /**
  * この端末・このインストールだけの状態（v2.20）。
@@ -24,13 +25,16 @@ class LocalState(context: Context) {
 
     // ---- 車の画面ごとの記録（v2.28。名前は CarScreenKey。車によって違うので、画面の大きさ・Android Auto の列の位置で分ける）
 
-    /** 最後に使った車の画面（つないだ直後、画面の見分けが付くまでの間の右上のボタンを決めるのに使う） */
+    /** 最後に使った車の画面（つないだ直後、画面の見分けが付くまでの間の、操作ボタンの出し方を決めるのに使う） */
     var carLastScreen: String
         get() = sp.getString("car_last_screen", "") ?: ""
         set(v) = sp.edit().putString("car_last_screen", v).apply()
 
-    /** この車の画面で、画面のタップが届いたことがある（右上のボタンを 1 つに減らす） */
+    /** この車の画面で、画面のタップが届いたことがある（画面の下のバーなどで操作する。v2.31 から、届いていない車では右上のボタンで） */
     fun carTouchSeen(screen: String): Boolean = screen in screens("car_touch_screens")
+
+    /** 画面の大きさ（CarScreenKey.size）だけで見当を付ける（左右の端が分かる前。v2.31） */
+    fun guessCarTouch(size: String): Boolean = CarButtons.guessTouch(size, carLastScreen, screens("car_touch_screens"))
 
     fun noteCarTouch(screen: String) = addScreen("car_touch_screens", screen)
 
