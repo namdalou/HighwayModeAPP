@@ -19,6 +19,9 @@ import kotlin.math.max
  *  - 道路の流れ（flow）: 道路の区間ごとの、いまの速さ（absolute_speed。km/h、5 刻み）と、空いているときとの比（relative_speed。0〜1）。
  *    順調な区間も載っているので、「情報があって順調」と「情報が無い」を区別できる。
  *  - 事故・規制（incidents）: 事故・通行止め・工事・車線規制など。渋滞は、流れのタイルが読めなかった所だけで使う。
+ *    **通行止めはこちらだけを使う**。流れのタイルの通行止めの印（road_closure）は、事故で追越車線が規制されているだけの所にも
+ *    付いていた（2027-01-02 の新東名 上り 岡崎東IC。JARTIC の情報と比べた）。事故・規制の方の通行止めは、合っていた（首都高の
+ *    八重洲線など）。ただし、載っていない通行止めもある（同じ日の東海北陸道 美濃IC〜白鳥IC の雪の通行止め）。
  * 線は、進む向き・車線ごとに別れている（実際の応答で、高速の本線 220 本・ランプ 275 本のすべてが、走る向きの順に並び、
  * OpenStreetMap の道路との差は 1m 前後だった）。
  */
@@ -153,7 +156,7 @@ class TomTomTiles(
         val fn = buildString {
             append("・線 ${fs.lines}・経路の近くの進む向き ${fs.near}（渋滞 ${fs.jam}・混雑 ${fs.slow}・それより速い ${fs.smooth}）")
             if (!fs.minKmh.isNaN()) append(String.format(Locale.US, "・速さ %.0f〜%.0fkm/h", fs.minKmh, fs.maxKmh))
-            if (fs.closures > 0) append("・通行止めの印 ${fs.closures}")
+            if (fs.closures > 0) append("・通行止めの印（使わない）${fs.closures}")
             if (fs.noValue > 0) append("・速さの無い線 ${fs.noValue}")
             if (fs.near == 0) append("・層 ${fs.layers.joinToString(",")}・属性 ${fs.keys.take(12).joinToString(",")}")
         }
@@ -284,38 +287,38 @@ class TomTomTiles(
                         s.lines += f.lines.size
                         if (s.keys.size < 40) s.keys.addAll(f.tags.keys)
                     }
-                    val closed = f.bool("road_closure") == true
+                    // 通行止めの印が付いた線は、速さが 0 になっているだけで、実際の速さは分からない（通行止めは事故・規制のタイルから）。
+                    // 渋滞の途中なら、続きとみなされる（TrafficMapper.forRoute）
+                    if (f.bool("road_closure") == true) {
+                        stats?.let { s -> eachLine(f, z, x, y, corridor) { _, _ -> s.closures++ } }
+                        continue
+                    }
                     val rel = f.number("relative_speed")?.takeIf { !it.isNaN() }
-                    if (rel == null && !closed) {
+                    if (rel == null) {
                         stats?.let { it.noValue += f.lines.size }
                         continue
                     }
                     val kmh = f.number("absolute_speed")?.takeIf { it >= 0.0 }
                     val road = roadKind(f.text("road_category"))
                     eachLine(f, z, x, y, corridor) { la, lo ->
-                        stats?.let { it.near++ }
-                        if (closed) {
-                            stats?.let { it.closures++ }
-                            out.add(TrafficItem(la, lo, TrafficKind.CLOSURE, 0.0, severity = 4, road = road))
-                        } else {
-                            val r = rel!!.coerceIn(0.0, 1.0)
-                            val free = if (kmh != null && r > 0.05) (kmh / r).coerceIn(10.0, 130.0) else null
-                            val kind = kindFor(r, kmh, free)
-                            stats?.let {
-                                when (kind) {
-                                    TrafficKind.JAM -> it.jam++
-                                    TrafficKind.SLOW -> it.slow++
-                                    else -> it.smooth++
-                                }
-                                if (kmh != null) it.speed(kmh)
+                        val r = rel.coerceIn(0.0, 1.0)
+                        val free = if (kmh != null && r > 0.05) (kmh / r).coerceIn(10.0, 130.0) else null
+                        val kind = kindFor(r, kmh, free)
+                        stats?.let {
+                            it.near++
+                            when (kind) {
+                                TrafficKind.JAM -> it.jam++
+                                TrafficKind.SLOW -> it.slow++
+                                else -> it.smooth++
                             }
-                            out.add(
-                                TrafficItem(
-                                    la, lo, kind, if (r >= SMOOTH_FROM) 1.0 else r.coerceAtLeast(0.03), kmh, null, null,
-                                    severityFor(kind), free, road
-                                )
-                            )
+                            if (kmh != null) it.speed(kmh)
                         }
+                        out.add(
+                            TrafficItem(
+                                la, lo, kind, if (r >= SMOOTH_FROM) 1.0 else r.coerceAtLeast(0.03), kmh, null, null,
+                                severityFor(kind), free, road
+                            )
+                        )
                     }
                 }
             }
@@ -380,7 +383,7 @@ class TomTomTiles(
         )
 
         /** 種類の名前と同じ意味しか無い説明（「通行止（閉鎖）」のように重ねて出さない） */
-        private val PLAIN_TEXTS = setOf("閉鎖", "通行止め", "通行止", "工事", "道路工事", "事故", "車線規制", "車線閉鎖", "不明", "Closed", "Roadworks", "Accident", "Unknown")
+        private val PLAIN_TEXTS = setOf("閉鎖", "通行止め", "通行止", "工事", "道路工事", "事故", "事案", "車線規制", "車線閉鎖", "不明", "Closed", "Roadworks", "Accident", "Unknown")
 
         private fun incidentKind(c: String): TrafficKind = when (c.replace("_", "").lowercase(Locale.ROOT)) {
             "accident" -> TrafficKind.ACCIDENT

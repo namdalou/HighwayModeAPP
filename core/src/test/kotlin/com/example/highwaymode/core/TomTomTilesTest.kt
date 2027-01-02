@@ -4,6 +4,7 @@ import com.example.highwaymode.core.graph.RoadGraph
 import com.example.highwaymode.core.net.HttpStatusException
 import com.example.highwaymode.core.route.RouteAhead
 import com.example.highwaymode.core.route.RouteAheadBuilder
+import com.example.highwaymode.core.traffic.JamModel
 import com.example.highwaymode.core.traffic.RoadKind
 import com.example.highwaymode.core.traffic.RouteCorridor
 import com.example.highwaymode.core.traffic.TomTomTiles
@@ -349,6 +350,71 @@ class TomTomTilesTest {
         assertTrue("下の国道の通行止めは、高速の通行止めではない", rt.events.none { it.kind == TrafficKind.CLOSURE })
     }
 
+    @Test
+    fun closureMarkOfTheFlowTileIsNotAClosure() {
+        // 2027-01-02 の新東名 上り 岡崎東IC: 事故で追越車線が規制されているだけの所の 435m に、流れのタイルの通行止めの印が付いていた
+        // （速さは 0。前後は 10km/h の渋滞。事故・規制のタイルに通行止めは無い）。v2.30.0 は、その先の施設を全部「通行止」と出した
+        val (route, q) = routeAndQuery(1000.0)
+        val all = listOf(
+            flow(1_000.0, 20_000.0, 1.0, 100.0),
+            flow(20_000.0, 25_000.0, 0.08, 10.0),
+            flow(25_000.0, 25_435.0, 0.0, 0.0, closed = true),
+            flow(25_435.0, 30_000.0, 0.1, 12.0),
+            flow(30_000.0, 40_000.0, 1.0, 100.0),
+            // 順調な所の途中の印・長い印は、情報の無い所として残す
+            flow(40_000.0, 40_500.0, 0.0, 0.0, closed = true),
+            flow(40_500.0, 45_000.0, 1.0, 100.0),
+            flow(45_000.0, 46_000.0, 0.2, 20.0),
+            flow(46_000.0, 47_500.0, 0.0, 0.0, closed = true),
+            flow(47_500.0, 48_500.0, 0.2, 20.0)
+        )
+        val (x, y) = tileOf(all[1])
+        val stats = TomTomTiles.Stats()
+        val items = TomTomTiles.parseFlow(tile(x, y, "Traffic flow", all), Z, x, y, RouteCorridor(q), stats)
+        assertEquals(3, stats.closures)
+        assertTrue(items.none { it.kind == TrafficKind.CLOSURE })
+        assertEquals("速さの数に入れない", 10.0, stats.minKmh, 1e-9)
+
+        val rt = onRoute(route, items)
+        println("経路の出来事: " + rt.events.joinToString { String.format(Locale.US, "%s %.0f〜%.0f", it.kind.label, it.start, it.end) })
+        assertTrue(rt.events.none { it.kind == TrafficKind.CLOSURE })
+        val jams = rt.events.filter { it.kind == TrafficKind.JAM }
+        assertEquals("短い抜けのある渋滞は 1 つ、1.5km 抜けた渋滞は 2 つ", 3, jams.size)
+        assertEquals(19_000.0, jams[0].start, 150.0)
+        assertEquals(29_000.0, jams[0].end, 150.0)
+        fun cell(d: Double) = ((d - 1000.0) / 50).toInt()
+        assertEquals("前後の平均", 0.09, rt.ratio[cell(25_200.0)], 1e-9)
+        assertEquals((3.6 / 10.0 + 3.6 / 12.0) / 2, rt.absPace[cell(25_200.0)], 1e-9)
+        assertTrue("順調な所の途中は「情報なし」のまま", rt.ratio[cell(40_250.0)].isNaN())
+        assertTrue("長い抜けは「情報なし」のまま", rt.ratio[cell(46_750.0)].isNaN())
+        val spans = JamModel.spans(rt, route, graph, null)
+        assertEquals(3, spans.size)
+        assertEquals(10_000.0, spans[0].length, 200.0)
+    }
+
+    @Test
+    fun smoothStretchBetweenTwoJamsIsKept() {
+        // 渋滞と渋滞の間に順調な情報があれば、つながない（情報の無い所だけを埋める）
+        val (route, q) = routeAndQuery(1000.0)
+        val all = listOf(
+            flow(20_000.0, 22_000.0, 0.2, 20.0), flow(22_000.0, 22_600.0, 1.0, 100.0), flow(22_600.0, 24_000.0, 0.2, 20.0),
+            // 混雑と渋滞の間の抜けは「混雑」
+            flow(30_000.0, 31_000.0, 0.6, 60.0), flow(31_600.0, 33_000.0, 0.2, 20.0)
+        )
+        val (x, y) = tileOf(all[0])
+        val rt = onRoute(route, TomTomTiles.parseFlow(tile(x, y, "Traffic flow", all), Z, x, y, RouteCorridor(q)))
+        assertEquals(
+            listOf(TrafficKind.JAM, TrafficKind.JAM, TrafficKind.SLOW, TrafficKind.JAM), rt.events.map { it.kind }
+        )
+        fun cell(d: Double) = ((d - 1000.0) / 50).toInt()
+        assertEquals(1.0, rt.ratio[cell(22_300.0)], 1e-9)
+        assertEquals(0.4, rt.ratio[cell(31_300.0)], 1e-9)
+        assertTrue("渋滞の速さをそのまま当てはめない", rt.absPace[cell(31_300.0)].isNaN())
+        assertEquals((rt.extraPace[cell(30_500.0)] + rt.extraPace[cell(32_000.0)]) / 2, rt.extraPace[cell(31_300.0)], 1e-9)
+        assertTrue(rt.extraPace[cell(31_300.0)] > 0.0)
+        assertEquals(30_600.0, rt.events[2].end, 150.0)
+    }
+
     // ---------------------------------------------------------------- 事故・規制
 
     @Test
@@ -389,6 +455,41 @@ class TomTomTilesTest {
         assertTrue(rt.extraPace[(32_000.0 / 50).toInt()].isNaN())
         // 工事は流れの情報ではない（速さは分からない）
         assertTrue(rt.ratio[(19_500.0 / 50).toInt()].isNaN())
+    }
+
+    @Test
+    fun accidentInsideAJamIsOneEvent() {
+        // 2027-01-02 の東海北陸道 下り 美濃IC: 混雑 → 渋滞 → とても遅い渋滞 と区切りが続く所に、ほぼ同じ範囲の事故が 2 件載っていた。
+        // v2.30.0 は、区切りごとに別の事故として 4 つ並べた
+        val (route, q) = routeAndQuery(1000.0)
+        val cor = RouteCorridor(q)
+        val flows = listOf(
+            flow(20_000.0, 20_500.0, 0.52, 50.0), flow(20_500.0, 21_500.0, 0.35, 35.0), flow(21_500.0, 22_500.0, 0.03, 5.0),
+            // 隣のタイルにも入っている同じ渋滞（重なりを 2 度数えない）
+            flow(21_000.0, 21_500.0, 0.35, 35.0), flow(22_000.0, 22_500.0, 0.03, 5.0)
+        )
+        val inc = listOf(
+            incident(20_200.0, 22_300.0, mapOf("icon_category_0" to "accident", "description_0" to "事案")),
+            incident(20_800.0, 22_600.0, mapOf("icon_category_0" to "accident", "description_0" to "事案")),
+            incident(30_000.0, 31_000.0, mapOf("icon_category_0" to "accident", "description_0" to "多重事故"))
+        )
+        val (x, y) = tileOf(flows[0])
+        val rt = onRoute(
+            route,
+            TomTomTiles.parseFlow(tile(x, y, "Traffic flow", flows), Z, x, y, cor) +
+                TomTomTiles.parseIncidents(tile(x, y, "Traffic incident flow", inc), Z, x, y, cor, withJams = false)
+        )
+        println("経路の出来事: " + rt.events.joinToString { String.format(Locale.US, "%s %.0f〜%.0f", it.kind.label, it.start, it.end) })
+        val acc = rt.events.filter { it.kind == TrafficKind.ACCIDENT }
+        assertEquals("事故は 2 件（近い所の 2 つは 1 件に）", 2, acc.size)
+        assertEquals(19_200.0, acc[0].start, 150.0)
+        assertEquals(21_600.0, acc[0].end, 150.0)
+        assertNull("「事故（事案）」とは出さない", acc[0].description)
+        assertEquals("多重事故", acc[1].description)
+        val jam = rt.events.filter { it.kind == TrafficKind.JAM }
+        assertEquals(1, jam.size)
+        assertEquals(2_000.0, jam[0].end - jam[0].start, 200.0)
+        assertEquals("近い順", rt.events.map { it.start }.sorted(), rt.events.map { it.start })
     }
 
     // ---------------------------------------------------------------- 取得
