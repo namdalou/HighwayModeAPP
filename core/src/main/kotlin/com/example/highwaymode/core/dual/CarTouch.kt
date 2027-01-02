@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /*
- * 車の画面（Android Auto）のタッチ操作の決まり（v2.28・v2.31）。Android に依存しない判断だけをここに置く（DualCarScreen が使う）。
+ * 車の画面（Android Auto）のタッチ操作の決まり（v2.28・v2.31・v2.33）。Android に依存しない判断だけをここに置く（DualCarScreen が使う）。
  *
  * 利用者の報告「800×480 で右に Android Auto の列がある車で、下部の［音楽］［2画面］［ハイウェイ］を押しても反応しない」。
  *
@@ -14,42 +14,30 @@ import kotlin.math.hypot
  *  - **PAN を入れても届かない車がある**（v2.28 を入れた利用者の車で確かめた。描画面 710×480・タッチ画面あり・PAN 入りで、
  *    何回押してもタップ 0 回。ほかのアプリの、Android Auto が描くボタンは効く）。資料にも「車によっては、この知らせは来ない。
  *    必要な操作はボタンで用意すること」とある（SurfaceCallback・NavigationTemplate の説明）。アプリから届くようにする方法は無いので、
- *    タップが一度も届いていない画面では、操作を Android Auto が描くボタンだけで行う（v2.31。[CarButtons]・DualGeometry.carHostButtons）
- *  - どちらの形にするかは、車（画面）ごとに覚える（CarScreenKey）。全部の車で 1 つの記録にしていた v2.27 までは、別の車で届いたあと、
- *    届かない車でも［画面切替］［メニュー］が出ず、車の画面から切り替える方法が無くなっていた
+ *    その車のために、操作を Android Auto が描くボタンだけで行う形も用意する（v2.31。[CarButtons]・DualGeometry.carHostButtons）
+ *  - どちらの形にするかは、**スマホの設定だけで決める**（v2.33。利用者の指示）。標準は、画面の下の 3 つのボタン。v2.31〜v2.32 は、
+ *    タップが届いたことのある画面かどうかで自動で替えていたので、つないでから最初に触れたときに、画面の並びと大きさが変わっていた
+ *  - 車（画面）ごとに覚えるのは、タップが届いたことがあるか・PAN のボタンが出るか（CarScreenKey。PAN を入れるかを決めるのに使う）
  */
 
 /**
- * 車の画面の操作ボタンを、どちらが描くか（v2.31）。
- *  - Android Auto: 画面の右上（テンプレートのボタン）。アプリが描いた画面にさわっても届かない車でも押せる
- *  - アプリ: 画面の下のバー・再生ボタンなど。さわると届く車で使う（v2.30 までは、届かない車でもこちらだった）
+ * 車の画面のレイアウト: 操作ボタンを、どちらが描くか（v2.31。v2.33 から、スマホの設定だけで選ぶ）。
+ *  - [BOTTOM]: アプリが、画面の下のバー（音楽・2画面・ハイウェイ・メニュー）と再生ボタンなどを描く。画面にさわると反応する車で使う（標準）
+ *  - [HOST]: Android Auto が、画面の右上にボタンを描く。アプリが描いた画面にさわっても届かない車でも押せる
  */
 object CarButtons {
-    /** 設定の番号（変えない）。自動: 画面のタップが届いたことのある画面だけ、アプリのボタンにする */
-    const val AUTO = 0
+    // 設定に保存する番号（変えない）。v2.32 までは 0 が「自動（タップが届いたことのある画面だけ下のボタン）」、2 が「いつも画面の下」だった
+    const val BOTTOM = 0
     const val HOST = 1
-    const val SCREEN = 2
-    val LABELS = listOf("自動（標準）", "いつも右上（Android Auto のボタン）", "いつも画面の下")
 
-    /** @param touchSeen この車の画面に、タップが届いたことがある */
-    fun useHost(setting: Int, touchSeen: Boolean): Boolean = when (setting) {
-        HOST -> true
-        SCREEN -> false
-        else -> !touchSeen
-    }
+    /** 設定画面の名前（番号の順） */
+    val LABELS = listOf("下に 3 つのボタン（標準）", "右上にボタン（タッチが反応しない車）")
 
-    /** いまの画面構成のときに、切り替え先として右上に並べる 2 つ（並ぶ順はいつも 音楽 → 2画面 → ハイウェイ） */
+    /** 保存してある番号を読む。v2.32 までの 0（自動）・2（いつも画面の下）は、どちらも [BOTTOM] */
+    fun of(saved: Int): Int = if (saved == HOST) HOST else BOTTOM
+
+    /** いまの画面構成のときに、切り替え先として右上に並べる 2 つ（[HOST]。並ぶ順はいつも 音楽 → 2画面 → ハイウェイ） */
     fun targets(now: DualLayout): List<DualLayout> = DualLayout.values().filter { it != now }
-
-    /**
-     * 画面の大きさだけが分かった時点で（左右の端の知らせが落ち着く前に）、この車の画面にタップが届いたことがあるとみなすか。
-     * つないだ直後に、違う形の画面が一瞬出ないようにするための見当（正しい見分けは、端が落ち着いてから [CarScreenKey] で）
-     * @param size [CarScreenKey.size]
-     * @param last 最後に使った車の画面
-     * @param seen タップが届いたことのある画面
-     */
-    fun guessTouch(size: String, last: String, seen: Set<String>): Boolean =
-        if (CarScreenKey.sameSize(last, size)) last in seen else seen.any { CarScreenKey.sameSize(it, size) }
 }
 
 /**
@@ -72,11 +60,7 @@ object CarScreenKey {
         return size(width, height, dpi) + (if (rail.isEmpty()) "" else "-$rail")
     }
 
-    /** 名前のうち、描画面の大きさの部分（左右の端が分かる前でも決まる） */
-    fun size(width: Int, height: Int, dpi: Int): String = "${width}x$height@$dpi"
-
-    /** 名前 [key] の画面が、大きさ [size] の画面か */
-    fun sameSize(key: String, size: String): Boolean = key == size || key.startsWith("$size-")
+    private fun size(width: Int, height: Int, dpi: Int): String = "${width}x$height@$dpi"
 }
 
 /**

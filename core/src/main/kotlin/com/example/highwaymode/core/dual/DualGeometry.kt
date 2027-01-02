@@ -140,12 +140,19 @@ object DualGeometry {
     /** 右上のボタンの幅の見積もりは大きめなので、これだけ掛かっていても重ならないとみなす [dp] */
     private const val STRIP_SLACK_DP = 10f
 
+    /**
+     * [carHostButtons] の 2 画面で、ハイウェイ側を「左に走行中の情報・右に施設の一覧」の 2 列（[PanelForm.WIDE]）にする幅の下限 [dp]（v2.33）。
+     * ボタンの分だけ低くなるので、狭くても横に長いと判定されることがある（800×480 で下に Android Auto の列がある車）。
+     * 左の欄に 200dp 取られると一覧が 250dp しか残らず、施設の名前が小さくなる
+     */
+    private const val HOST_SPLIT_WIDE_DP = 540f
+
     /** 下部バーの無い車の画面で、表示だけの情報（再生中の曲・次の施設）の段の高さ */
     fun infoHeight(height: Float, density: Float): Float =
         (height * 0.12f).coerceIn(44f * density, 64f * density).coerceAtMost(height * 0.18f)
 
     /**
-     * 画面にさわっても届かない車の画面（v2.31）。
+     * 画面にさわっても届かない車の画面（v2.31。v2.33 から、スマホの設定で「右上にボタン」を選んだときだけ使う）。
      *
      * 利用者の報告「画面のボタンをタップしても、下部の 3 つのボタンと再生ボタンなどの全部が反応しない。ほかのアプリでは反応する」
      * （710×480 の描画面で、タッチを受け取る指定を入れても、タップが 1 回も届かなかった）。Android Auto は、車によっては、
@@ -215,6 +222,7 @@ object DualGeometry {
                     val mx = l + splitMusicWidth(w)
                     val hl = mx + div
                     val form = PanelForm.choose(r - hl, b - top, density, PanelForm.CAR_MIN_ROW_DP, false)
+                        .let { if (it == PanelForm.WIDE && r - hl < HOST_SPLIT_WIDE_DP * density) PanelForm.MEDIUM else it }
                     DualFrame(
                         layout,
                         // ボタンが音楽の側まで掛かる（密度の高い小さい画面）ときは、音楽もボタンの下から

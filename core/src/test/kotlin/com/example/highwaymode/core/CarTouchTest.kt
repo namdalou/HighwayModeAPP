@@ -168,43 +168,27 @@ class CarTouchTest {
     // ================================================================== 画面にさわっても届かない車（v2.31）
 
     @Test
-    fun hostButtons_untilATapArrives() {
-        // 自動: タップが一度も届いていない画面は、Android Auto のボタンで操作する
-        assertTrue(CarButtons.useHost(CarButtons.AUTO, touchSeen = false))
-        assertFalse(CarButtons.useHost(CarButtons.AUTO, touchSeen = true))
-        // 設定で決めたときは、届いたかどうかによらない
-        for (seen in listOf(false, true)) {
-            assertTrue(CarButtons.useHost(CarButtons.HOST, seen))
-            assertFalse(CarButtons.useHost(CarButtons.SCREEN, seen))
-        }
-        // 保存した番号と、設定画面の名前の並び
-        assertEquals(listOf(0, 1, 2), listOf(CarButtons.AUTO, CarButtons.HOST, CarButtons.SCREEN))
-        assertEquals(3, CarButtons.LABELS.size)
+    fun layout_isChosenOnlyInTheSettings() {
+        // 標準は、画面の下の 3 つのボタン。画面のタップが届いたかどうかでは替わらない（v2.33。利用者の指示）
+        assertEquals("何も選んでいないとき", CarButtons.BOTTOM, CarButtons.of(0))
+        assertEquals("右上にボタン", CarButtons.HOST, CarButtons.of(1))
+        // v2.32 までに保存された番号: 0（自動）・2（いつも画面の下）は下のボタン、1（いつも右上）は右上のボタン
+        assertEquals("いつも画面の下", CarButtons.BOTTOM, CarButtons.of(2))
+        for (odd in listOf(-1, 3, 99)) assertEquals("知らない番号", CarButtons.BOTTOM, CarButtons.of(odd))
+        // 保存する番号と、設定画面の名前の並び
+        assertEquals(0, CarButtons.BOTTOM)
+        assertEquals(1, CarButtons.HOST)
+        assertEquals(2, CarButtons.LABELS.size)
+        assertTrue(CarButtons.LABELS[CarButtons.BOTTOM].startsWith("下に 3 つのボタン"))
+        assertTrue(CarButtons.LABELS[CarButtons.HOST].startsWith("右上にボタン"))
+    }
+
+    @Test
+    fun hostButtons_showTheOtherTwoScreens() {
         // 右上に並べるのは、いまの画面を除いた 2 つ（並ぶ順は変えない）
         assertEquals(listOf(DualLayout.SPLIT, DualLayout.HIGHWAY), CarButtons.targets(DualLayout.MUSIC))
         assertEquals(listOf(DualLayout.MUSIC, DualLayout.HIGHWAY), CarButtons.targets(DualLayout.SPLIT))
         assertEquals(listOf(DualLayout.MUSIC, DualLayout.SPLIT), CarButtons.targets(DualLayout.HIGHWAY))
-    }
-
-    @Test
-    fun guessTouch_beforeTheScreenIsKnown() {
-        val deaf = "710x480@180"
-        val front = "800x480@160-B"
-        val seen = setOf(front, "1280x720@200")
-        val size = CarScreenKey.size(800, 480, 160)
-        // 最後に使った画面と同じ大きさ: その画面の記録のとおり
-        assertTrue(CarButtons.guessTouch(size, front, seen))
-        assertFalse(CarButtons.guessTouch("710x480@180", deaf, seen))
-        // 別の車に乗り換えた: 同じ大きさの画面で、届いたことがあるか
-        assertTrue(CarButtons.guessTouch(size, deaf, seen))
-        assertFalse(CarButtons.guessTouch("710x480@180", front, seen))
-        // 同じ 800×480 でも、最後に使った方（右に列のある、届かない車）を優先する
-        assertFalse(CarButtons.guessTouch(size, "800x480@160-R", seen))
-        // 入れたばかり（記録なし）
-        assertFalse(CarButtons.guessTouch(size, "", emptySet()))
-        // 大きさの部分が途中まで同じだけの名前と取り違えない
-        assertFalse(CarScreenKey.sameSize("1280x720@2000-L", "1280x720@200"))
-        assertTrue(CarScreenKey.sameSize("1280x720@200-L", "1280x720@200"))
     }
 
     @Test

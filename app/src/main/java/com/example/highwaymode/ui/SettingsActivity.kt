@@ -121,7 +121,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         // ---- 画面の切り替え
         val sw = ui.section(
             c, "画面の切り替え",
-            "高速道路・有料道路・都市高速・主要バイパスに入って 5 秒で切り替わります。IC のランプ・料金所・JCT・SA/PA では戻りません。下のバー（車によっては画面の右上のボタン）でいつでも切り替えられます。"
+            "高速道路・有料道路・都市高速・主要バイパスに入って 5 秒で切り替わります。IC のランプ・料金所・JCT・SA/PA では戻りません。下のバーの［音楽］［2画面］［ハイウェイ］で、いつでも切り替えられます。"
         )
         val layouts = arrayOf("2画面（左に音楽・右にハイウェイ）", "ハイウェイだけ", "自動で切り替えない（ボタンで切り替える）")
         lateinit var exitRow: SettingsUi.Row
@@ -153,6 +153,18 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             DualMode.settingsChanged()
         }
         exitRow.enabled(prefs.autoSwitch)
+
+        // ---- 車の画面のレイアウト（v2.33。車の画面の操作では替わらない。ここで選んだものだけを使う）
+        val ly = ui.section(
+            c, "車の画面のレイアウト（Android Auto）",
+            "ふだんは「下に 3 つのボタン」です。画面の下の［音楽］［2画面］［ハイウェイ］や再生ボタンにさわっても反応しない車では、" +
+                "「右上にボタン」にすると、Android Auto が画面の右上に出すボタンで、画面の切り替え・再生・次の曲を操作できます" +
+                "（「音楽」「ハイウェイ」に切り替えた直後は、右端にメニューなども出ます）。車につないだまま選んでも、すぐに替わります。"
+        )
+        ui.choiceRow(ly, "操作ボタンの位置", CarButtons.LABELS.toTypedArray(), prefs.carButtons) {
+            prefs.carButtons = it
+            AppSettings.changed(this)
+        }
 
         // ---- 画面のテーマ（v2.29）
         val th = ui.section(
@@ -362,21 +374,11 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             else run.value("確認が必要: " + bad.joinToString("・") { it.title }, SettingsUi.C_WARN)
         }
         ui.choiceRow(
-            aa, "右上のボタンが出たときに一覧を下げる量",
-            arrayOf("自動（標準）", "少し多め", "多め"), prefs.stripExtra,
-            "車の画面で、ボタンとハイウェイの一覧が重なるときは「少し多め」「多め」に"
+            aa, "右上のボタンのために空ける広さ",
+            arrayOf("自動（標準）", "少し広め", "広め"), prefs.stripExtra,
+            "車の画面で、右上の丸いボタンとハイウェイの一覧が重なるときは「少し広め」「広め」に"
         ) {
             prefs.stripExtra = it
-            AppSettings.changed(this)
-        }
-        ui.choiceRow(
-            aa, "車の画面の操作ボタン",
-            CarButtons.LABELS.toTypedArray(), prefs.carButtons,
-            "画面の下のボタンや再生ボタンを押しても反応しない車では、Android Auto が画面の右上に出すボタンで操作します" +
-                "（画面の切り替え・再生・次の曲。「音楽」「ハイウェイ」に切り替えた直後は、右端にメニューなども出ます）。" +
-                "自動では、画面のタッチが届いたことのある車だけ、画面の下のボタンにします。"
-        ) {
-            prefs.carButtons = it
             AppSettings.changed(this)
         }
         ui.choiceRow(

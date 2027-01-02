@@ -3,6 +3,7 @@ package com.example.highwaymode.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.highwaymode.BuildConfig
+import com.example.highwaymode.core.dual.CarButtons
 import com.example.highwaymode.core.dual.ThemeChoice
 import com.example.highwaymode.core.net.OverpassHttp
 
@@ -172,20 +173,20 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_NAV_BANNER, v).apply()
 
     /**
-     * 車の画面: 右上のボタンが出たときに一覧を下げる量を足す（0 = 自動、1 = 少し多め +16dp、2 = 多め +32dp）。
-     * ボタンの下端を車（Android Auto の版）が正しく知らせてこないときに使う（v2.6.1）
+     * 車の画面: 右上のボタンのために空ける広さに足す量（0 = 自動、1 = 少し広め +16dp、2 = 広め +32dp）。
+     * ボタンの大きさを車（Android Auto の版）が正しく知らせてこないときに使う（v2.6.1。v2.32 までは「一覧を下げる量」）
      */
     var stripExtra: Int
         get() = sp.getInt(KEY_STRIP_EXTRA, 0).coerceIn(0, 2)
         set(v) = sp.edit().putInt(KEY_STRIP_EXTRA, v.coerceIn(0, 2)).apply()
 
     /**
-     * 車の画面の操作ボタン（v2.31。番号は CarButtons）: 0 = 自動（画面のタップが届いたことのある車は画面の下のボタン、ほかは
-     * Android Auto が描く右上のボタン）、1 = いつも右上、2 = いつも画面の下
+     * 車の画面のレイアウト（操作ボタンの位置。番号は [CarButtons]。v2.33 から、この設定だけで決まる）:
+     * 0 = 画面の下の 3 つのボタン（標準）、1 = Android Auto が描く右上のボタン（画面にさわっても反応しない車）
      */
     var carButtons: Int
-        get() = sp.getInt(KEY_CAR_BUTTONS, 0).coerceIn(0, 2)
-        set(v) = sp.edit().putInt(KEY_CAR_BUTTONS, v.coerceIn(0, 2)).apply()
+        get() = CarButtons.of(sp.getInt(KEY_CAR_BUTTONS, CarButtons.BOTTOM))
+        set(v) = sp.edit().putInt(KEY_CAR_BUTTONS, CarButtons.of(v)).apply()
 
     /**
      * 車の画面のタッチの受け取り方（v2.28。開発者向け設定）。0 = 自動（標準。テンプレートに Action.PAN を入れる。タッチできない車で
