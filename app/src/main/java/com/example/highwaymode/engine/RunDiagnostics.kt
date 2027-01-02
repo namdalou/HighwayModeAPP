@@ -107,10 +107,10 @@ object RunDiagnostics {
         // ---- 渋滞情報
         EngineHost.latest?.traffic?.let { tr ->
             val msg = tr.message
-            val fetched = tr.fetchedWallMs
+            val state = com.example.highwaymode.ui.TrafficText.summary(tr)
             out += when {
                 msg != null -> Item("渋滞情報", msg, false)
-                fetched != null -> Item("渋滞情報", "${tr.provider ?: ""} ${ageText((System.currentTimeMillis() - fetched) / 1000.0)}前に取得", true)
+                state != null -> Item("渋滞情報", state, com.example.highwaymode.ui.TrafficText.covered(tr) != false)
                 else -> Item("渋滞情報", "未取得", false)
             }
         }

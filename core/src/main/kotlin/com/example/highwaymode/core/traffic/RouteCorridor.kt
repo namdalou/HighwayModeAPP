@@ -1,21 +1,27 @@
 package com.example.highwaymode.core.traffic
 
+import com.example.highwaymode.core.geo.Geo
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
  * 問い合わせた前方経路のまわり（v2.23）。取得した交通情報のうち、経路の近くにあるものだけを残すのに使う
  * （首都圏など、問い合わせた範囲に数千件の情報があるとき、道路との照合を軽くする。確認用の件数にも使う）。
  * 経路を 50m ごとの点にして、約 300m の升目に入れておく。
+ * v2.30 から、進む向きの合う線だけを選べる（反対車線・交わる道路の情報を除く）。
  */
 class RouteCorridor(q: TrafficQuery, maxDistM: Double = Double.MAX_VALUE) {
     private val lat: DoubleArray
     private val lon: DoubleArray
     /** 各点の道のり（現在地から）[m] */
     private val along: DoubleArray
+    /** 各点での進む向き [deg] */
+    private val course: DoubleArray
     private val grid = HashMap<Long, IntArray>()
     private val mLat = 110_950.0
     private val mLon: Double
@@ -44,6 +50,12 @@ class RouteCorridor(q: TrafficQuery, maxDistM: Double = Double.MAX_VALUE) {
         lat = la.toDoubleArray()
         lon = lo.toDoubleArray()
         along = ds.toDoubleArray()
+        // 向きは、前後 1 点（約 100m）の弦から
+        course = DoubleArray(lat.size) { i ->
+            val a = max(0, i - 1)
+            val b = min(lat.size - 1, i + 1)
+            if (a == b) 0.0 else Geo.bearing(lat[a], lon[a], lat[b], lon[b])
+        }
         mLon = 111_320.0 * cos(Math.toRadians(if (lat.isEmpty()) 35.0 else lat[0]))
         val tmp = HashMap<Long, ArrayList<Int>>()
         for (i in lat.indices) tmp.getOrPut(key(cell(lat[i]), cell(lon[i]))) { ArrayList(4) }.add(i)
@@ -55,8 +67,8 @@ class RouteCorridor(q: TrafficQuery, maxDistM: Double = Double.MAX_VALUE) {
     private fun cell(v: Double): Int = floor(v / CELL_DEG).toInt()
     private fun key(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
 
-    /** いちばん近い経路の点の番号（radius 以内に無ければ -1） */
-    private fun nearestIndex(la: Double, lo: Double, radius: Double): Int {
+    /** いちばん近い経路の点の番号（radius 以内に無ければ -1）。[brg] があれば、進む向きとの差が [maxAngle] 以内の点だけ */
+    private fun nearestIndex(la: Double, lo: Double, radius: Double, brg: Double = Double.NaN, maxAngle: Double = 180.0): Int {
         val ca = cell(la)
         val co = cell(lo)
         var best = -1
@@ -68,6 +80,7 @@ class RouteCorridor(q: TrafficQuery, maxDistM: Double = Double.MAX_VALUE) {
                 val dx = (lon[i] - lo) * mLon
                 val d2 = dx * dx + dy * dy
                 if (d2 <= bestD2) {
+                    if (!brg.isNaN() && abs(Geo.diffDeg(course[i], brg)) > maxAngle) continue
                     bestD2 = d2
                     best = i
                 }
@@ -91,30 +104,27 @@ class RouteCorridor(q: TrafficQuery, maxDistM: Double = Double.MAX_VALUE) {
         return if (i < 0) null else along[i]
     }
 
-    /** 線（または点）のどこかが経路から radius 以内にあるか（頂点の間は 50m ごとに調べる） */
-    fun lineNear(la: DoubleArray, lo: DoubleArray, radius: Double): Boolean = firstNearAlong(la, lo, radius) != null
-
-    /** 線のうち経路の近くにある部分の、経路上の道のりの最小 [m]（近くに無ければ null） */
-    fun firstNearAlong(la: DoubleArray, lo: DoubleArray, radius: Double): Double? {
-        if (isEmpty || la.isEmpty()) return null
+    /**
+     * 線（または点）のどこかが経路から radius 以内にあるか（頂点の間は 50m ごとに調べる）。
+     * [maxAngle] を決めると、線の向きと経路の進む向きの差がその角度以内のところだけを数える（v2.30）
+     */
+    fun lineNear(la: DoubleArray, lo: DoubleArray, radius: Double, maxAngle: Double = 180.0): Boolean {
+        if (isEmpty || la.isEmpty()) return false
         val r = radius.coerceAtMost(MAX_RADIUS_M)
-        var best: Double? = null
-        fun test(a: Double, b: Double) {
-            val i = nearestIndex(a, b, r)
-            if (i >= 0 && (best == null || along[i] < best!!)) best = along[i]
-        }
-        test(la[0], lo[0])
+        if (la.size == 1) return nearestIndex(la[0], lo[0], r) >= 0
         for (k in 0 until la.size - 1) {
             val dy = (la[k + 1] - la[k]) * mLat
             val dx = (lo[k + 1] - lo[k]) * mLon
             val len = sqrt(dx * dx + dy * dy)
+            if (len < 0.5) continue
+            val brg = if (maxAngle < 180.0) Geo.bearing(la[k], lo[k], la[k + 1], lo[k + 1]) else Double.NaN
             val steps = max(1, ceil(len / STEP_M).toInt())
-            for (j in 1..steps) {
+            for (j in 0..steps) {
                 val f = j.toDouble() / steps
-                test(la[k] + (la[k + 1] - la[k]) * f, lo[k] + (lo[k + 1] - lo[k]) * f)
+                if (nearestIndex(la[k] + (la[k + 1] - la[k]) * f, lo[k] + (lo[k + 1] - lo[k]) * f, r, brg, maxAngle) >= 0) return true
             }
         }
-        return best
+        return false
     }
 
     companion object {

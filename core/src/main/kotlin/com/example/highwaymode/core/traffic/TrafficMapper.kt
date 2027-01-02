@@ -1,6 +1,9 @@
 package com.example.highwaymode.core.traffic
 
 import com.example.highwaymode.core.geo.Geo
+import com.example.highwaymode.core.graph.EdgeProjection
+import com.example.highwaymode.core.graph.RoadAttr
+import com.example.highwaymode.core.graph.RoadClass
 import com.example.highwaymode.core.graph.RoadGraph
 import com.example.highwaymode.core.route.RouteAhead
 import kotlin.math.abs
@@ -14,16 +17,18 @@ class EdgeSpan(val start: Double, val end: Double, val item: TrafficItem)
 /**
  * 取得した交通情報（座標列）を道路グラフの有向エッジに対応づける。
  *  - 情報の座標列を 40m ごとに区切り、近く（maxDist 以内）で進行方位が合うエッジに載せる
- *  - 進行方向が逆（対向車線の情報）や、並行する一般道・高架下の道路の情報は載らない
- *  - 交通情報が逆向きの座標列で届くことがある API（TomTom）は、分離された車線に限り逆向きでも照合し、
- *    線が実際に重なっている方（逆向きの方がずっと近いときだけ逆向き）を使う
+ *  - 進行方向が逆（対向車線の情報）や、並行する一般道の情報は載らない
+ *  - 取得元が道路の種類を知らせるとき（TomTom）は、種類の合う車線に載せる。高架の都市高速の真下の国道のように、
+ *    線がほとんど重なっていて向きも同じ道路があるため（v2.30。実際の応答で、都市高速の 1 割ほどの区間で、
+ *    下の国道の速さが高速の速さと大きく違っていた）。種類の合わない線は、道路とぴったり重なっていて、
+ *    合う線が 1 本も無い区間の速さにだけ使う（取得元と OpenStreetMap で種類の付け方が違う道路のため）。
+ *    通行止め・事故などには使わない（伊勢湾岸道の真下の国道 302 号の通行止めを、高速の通行止めと取り違えないように）
  * [matched] は、どこかの車線に載った情報（確認用の集計に使う）。
  */
 class EdgeTraffic(
     val data: TrafficData,
     val graphGeneration: Long,
     val spans: Map<Int, List<EdgeSpan>>,
-    val coveredEdges: Set<Int>,
     val matched: Set<TrafficItem> = emptySet()
 ) {
     val isEmpty: Boolean get() = spans.isEmpty()
@@ -40,54 +45,102 @@ object TrafficMapper {
      */
     const val MATCH_DIST_M = 25.0
 
-    fun annotate(graph: RoadGraph, data: TrafficData, maxDist: Double = MATCH_DIST_M, tryReverse: Boolean = data.provider == "TomTom"): EdgeTraffic {
-        val spans = HashMap<Int, MutableList<EdgeSpan>>()
-        val matched = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<TrafficItem, Boolean>())
+    /** 種類の合わない車線は、この分だけ遠いとみなして比べる [m]（合う車線がすぐ横にあれば、そちらに載せる） */
+    private const val KIND_PENALTY_M = 10.0
+
+    /** 種類の合わない車線に載せるのは、線がこの距離の中で重なっているときだけ [m]（同じ道路なら 1m 前後） */
+    private const val KIND_MAX_M = 6.0
+
+    /** 種類の合う線の無い「すき間」がこれより短ければ、種類の合わない線で埋めない [m] */
+    private const val MIN_PIECE_M = 60.0
+
+    /** 車線に載せる候補。[fit] は線の道路の種類と車線の合い方（2 = 合う、1 = 決められない、0 = 合わない） */
+    private class Cand(val fit: Int, val start: Double, val end: Double, val item: TrafficItem)
+
+    fun annotate(graph: RoadGraph, data: TrafficData, maxDist: Double = MATCH_DIST_M): EdgeTraffic {
+        val cands = HashMap<Int, ArrayList<Cand>>()
         for (item in data.items) {
             if (item.lat.size == 1) {
                 // 地点情報（事故など）: 近い車線のうち最も近い 1 本だけ
                 val near = graph.nearby(item.lat[0], item.lon[0], maxDist * 1.5)
                 val best = near.minByOrNull { it.dist } ?: continue
-                spans.getOrPut(best.edge) { ArrayList() }.add(EdgeSpan(max(0.0, best.offset - 50), best.offset + 50, item))
-                matched.add(item)
+                cands.getOrPut(best.edge) { ArrayList() }.add(Cand(1, max(0.0, best.offset - 50), best.offset + 50, item))
                 continue
             }
-            val fwd = mapLine(graph, item.lat, item.lon, maxDist, allowBidirectional = true)
-            var res = fwd
-            if (tryReverse) {
-                val rev = mapLine(graph, item.lat.reversedArray(), item.lon.reversedArray(), maxDist, allowBidirectional = false)
-                val need = max(1, fwd.samples / 4)
-                val fwdOk = fwd.matched >= need
-                val revOk = rev.matched >= need
-                res = when {
-                    // どちらでも載る（上下線が近い）: 線がずっと近い方。迷うときは座標列の向きのとおり
-                    fwdOk && revOk -> if (rev.medianDist < fwd.medianDist * 0.5 && fwd.medianDist - rev.medianDist > 5.0) rev else fwd
-                    revOk -> rev
-                    else -> fwd
-                }
-            }
+            val res = mapLine(graph, item.lat, item.lon, maxDist, item.road)
             if (res.matched < max(1, res.samples / 4)) continue
-            matched.add(item)
-            for ((edge, range) in res.ranges) spans.getOrPut(edge) { ArrayList() }.add(EdgeSpan(range[0], range[1], item))
+            for ((edge, range) in res.ranges) {
+                val f = fit(graph.edges[edge].attr, item.road)
+                if (f == 0 && item.kind.isEvent) continue
+                cands.getOrPut(edge) { ArrayList() }.add(Cand(f, range[0], range[1], item))
+            }
         }
-        // 経路上の「問い合わせ済み」エッジ（coverageAll の API で、情報が無い＝順調とみなす範囲）
-        val covered = HashSet<Int>()
-        if (data.coverageAll && data.coveredLat.size >= 2) {
-            val res = mapLine(graph, data.coveredLat, data.coveredLon, 25.0, allowBidirectional = true)
-            covered.addAll(res.ranges.keys)
+        val spans = HashMap<Int, MutableList<EdgeSpan>>()
+        val matched = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<TrafficItem, Boolean>())
+        for ((edge, list) in cands) {
+            val out = ArrayList<EdgeSpan>(list.size)
+            val top = list.maxOf { it.fit }
+            var cover = emptyList<DoubleArray>()
+            for (level in top downTo 0) {
+                val cur = list.filter { it.fit == level }
+                if (cur.isEmpty()) continue
+                for (c in cur) {
+                    if (cover.isEmpty()) out.add(EdgeSpan(c.start, c.end, c.item))
+                    else for (g in gaps(cover, c.start, c.end)) out.add(EdgeSpan(g[0], g[1], c.item))
+                }
+                // 速さの分かっている（流れの情報がある）区間だけを「埋まった」とみなす
+                cover = union(cover + cur.filter { it.item.ratio != null }.map { doubleArrayOf(it.start, it.end) })
+            }
+            if (out.isEmpty()) continue
+            spans[edge] = out
+            for (s in out) matched.add(s.item)
         }
-        return EdgeTraffic(data, graph.generation, spans, covered, matched)
+        return EdgeTraffic(data, graph.generation, spans, matched)
     }
 
-    /** 線の照合の結果。medianDist は載った点の道路からの距離の中央値 [m] */
-    private class LineMatch(val samples: Int, val matched: Int, val ranges: Map<Int, DoubleArray>, val medianDist: Double)
+    /** 線の道路の種類と車線の合い方 */
+    private fun fit(a: RoadAttr, road: RoadKind?): Int = when {
+        road == null -> 1
+        a.isLink != road.ramp -> 0
+        a.isLink -> if ((a.roadClass == RoadClass.MOTORWAY_LINK) == road.expressway) 2 else 1
+        a.roadClass == RoadClass.MOTORWAY -> if (road.expressway) 2 else 0
+        // 有料・自動車専用の国道（小田原厚木道路など）: 取得元が高速・国道のどちらに入れているかは道路による
+        !a.generalRoad -> if (road.expressway) 2 else 1
+        else -> if (road.expressway) 0 else 2
+    }
 
-    private fun mapLine(graph: RoadGraph, lat: DoubleArray, lon: DoubleArray, maxDist: Double, allowBidirectional: Boolean): LineMatch {
+    /** 重なる・つながる区間をまとめる（始まりの順） */
+    private fun union(list: List<DoubleArray>): List<DoubleArray> {
+        if (list.size <= 1) return list
+        val out = ArrayList<DoubleArray>()
+        for (r in list.sortedBy { it[0] }) {
+            val last = out.lastOrNull()
+            if (last != null && r[0] <= last[1] + 1.0) last[1] = max(last[1], r[1]) else out.add(doubleArrayOf(r[0], r[1]))
+        }
+        return out
+    }
+
+    /** a〜b のうち、cover に入っていない部分（[MIN_PIECE_M] より短いものは除く） */
+    private fun gaps(cover: List<DoubleArray>, a: Double, b: Double): List<DoubleArray> {
+        val out = ArrayList<DoubleArray>(1)
+        var x = a
+        for (c in cover) {
+            if (c[1] <= x) continue
+            if (c[0] >= b) break
+            if (c[0] - x >= MIN_PIECE_M) out.add(doubleArrayOf(x, c[0]))
+            x = max(x, c[1])
+        }
+        if (b - x >= MIN_PIECE_M) out.add(doubleArrayOf(x, b))
+        return out
+    }
+
+    private class LineMatch(val samples: Int, val matched: Int, val ranges: Map<Int, DoubleArray>)
+
+    private fun mapLine(graph: RoadGraph, lat: DoubleArray, lon: DoubleArray, maxDist: Double, road: RoadKind?): LineMatch {
         val ranges = LinkedHashMap<Int, DoubleArray>()
         var samples = 0
         var matched = 0
         var prevEdge = -1
-        val dists = ArrayList<Double>()
         for (i in 0 until lat.size - 1) {
             val segLen = Geo.distance(lat[i], lon[i], lat[i + 1], lon[i + 1])
             if (segLen < 0.5) continue
@@ -98,14 +151,24 @@ object TrafficMapper {
                 val pla = lat[i] + (lat[i + 1] - lat[i]) * f
                 val plo = lon[i] + (lon[i + 1] - lon[i]) * f
                 samples++
-                val cand = graph.nearby(pla, plo, maxDist) { e -> allowBidirectional || !e.attr.bidirectional }
-                val best = cand.filter { abs(Geo.diffDeg(graph.edges[it.edge].bearingAt(it.offset), brg)) < 40.0 }.minByOrNull { it.dist }
+                var best: EdgeProjection? = null
+                var bestScore = Double.MAX_VALUE
+                for (c in graph.nearby(pla, plo, maxDist)) {
+                    val e = graph.edges[c.edge]
+                    if (abs(Geo.diffDeg(e.bearingAt(c.offset), brg)) >= 40.0) continue
+                    val other = fit(e.attr, road) == 0
+                    if (other && c.dist > KIND_MAX_M) continue
+                    val score = c.dist + if (other) KIND_PENALTY_M else 0.0
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = c
+                    }
+                }
                 if (best == null) {
                     prevEdge = -1
                     continue
                 }
                 matched++
-                dists.add(best.dist)
                 val half = segLen / n / 2
                 val r = ranges.getOrPut(best.edge) { doubleArrayOf(Double.MAX_VALUE, -Double.MAX_VALUE) }
                 r[0] = min(r[0], max(0.0, best.offset - half))
@@ -121,8 +184,7 @@ object TrafficMapper {
                 prevEdge = best.edge
             }
         }
-        dists.sort()
-        return LineMatch(samples, matched, ranges, if (dists.isEmpty()) Double.MAX_VALUE else dists[dists.size / 2])
+        return LineMatch(samples, matched, ranges)
     }
 
     /**
@@ -143,6 +205,21 @@ object TrafficMapper {
     ) {
         val hasCoverage: Boolean = ratio.any { !it.isNaN() }
 
+        /**
+         * [from]（ルート始点からの道のり）から先、どこまで情報が続いているか [m]（v2.30）。
+         * 情報の無い所が [COVER_GAP_M] 続いたら、その手前まで。すぐ先に情報が無ければ 0
+         */
+        fun coveredAhead(from: Double): Double {
+            var end = from
+            var k = (from / cell).toInt().coerceAtLeast(0)
+            while (k < ratio.size) {
+                if (!ratio[k].isNaN()) end = (k + 1) * cell
+                else if ((k + 1) * cell - end > COVER_GAP_M) break
+                k++
+            }
+            return max(0.0, end - from)
+        }
+
         fun ageSec(nowWallMs: Long): Double = (nowWallMs - fetchedWallMs) / 1000.0
     }
 
@@ -152,13 +229,15 @@ object TrafficMapper {
     /**
      * 1 件の情報から、渋滞の「実際の速さの逆数」と「自由流からの遅れ」[s/m] を求める（無ければ NaN）。
      *  - 渋滞・混雑（速度比 0.6 未満）: 渋滞の中は誰でも同じように進むので、実際の速さを使う。
-     *    速さがわかる取得元（HERE）はその速さ、遅れ時間がわかる取得元（TomTom）は「自由流 80km/h ＋ 遅れ」から、
+     *    速さがわかる取得元（TomTom・HERE）はその速さ、遅れ時間がわかれば「自由流 80km/h ＋ 遅れ」から、
      *    速度比だけ（Google）は 80km/h × 速度比。
      *  - 流れが少し悪い程度: 自由流からの遅れ（遅れ時間 ÷ 長さ、または速度比から）を、自分の自由流の速さに足す
-     *    （運転のくせによる速さの違いを残す）。
+     *    （運転のくせによる速さの違いを残す）。自由流の速さは、その区間の値（TomTom・HERE。v2.30）、無ければ 80km/h。
      */
     fun paces(item: TrafficItem): Pair<Double, Double> {
         val r = item.ratio ?: return Double.NaN to Double.NaN
+        // 通行止めは、通れたときの時刻を参考に出す（v2.29 までは時速 2km で進むとみなし、先の時刻が何時間も遅れて出た）
+        if (item.kind == TrafficKind.CLOSURE) return Double.NaN to Double.NaN
         if (r >= 0.98) return Double.NaN to 0.0
         val d = item.delaySec
         val len = item.length
@@ -172,11 +251,15 @@ object TrafficMapper {
             }.coerceAtLeast(0.3)
             return (1.0 / v) to max(0.0, 1.0 / v - 1.0 / REF_FREE_MS)
         }
-        return Double.NaN to (if (hasDelay) d!! / len else (1.0 / r - 1.0) / REF_FREE_MS)
+        val free = item.freeKmh?.let { it / 3.6 }?.coerceIn(8.0, 36.0) ?: REF_FREE_MS
+        return Double.NaN to (if (hasDelay) d!! / len else (1.0 / r - 1.0) / free)
     }
 
     /** 取得元の遅れ・速度比の基準にする自由流の速さ（80km/h） */
     private const val REF_FREE_MS = 22.2
+
+    /** 情報の無い所がこれより長く続いたら、そこから先は「情報なし」とみなす [m]（長いトンネルなどの短い抜けは気にしない） */
+    private const val COVER_GAP_M = 2_000.0
 
     fun forRoute(route: RouteAhead, graph: RoadGraph, et: EdgeTraffic, cell: Double): RouteTraffic {
         val n = max(1, ceil(route.length / cell).toInt())
@@ -185,15 +268,6 @@ object TrafficMapper {
         val extraPace = DoubleArray(n) { Double.NaN }
         val rawEvents = ArrayList<RouteEvent>()
         for (seg in route.segments) {
-            val covered = seg.edge in et.coveredEdges
-            if (covered) {
-                val k0 = (seg.startDist / cell).toInt().coerceIn(0, n - 1)
-                val k1 = (seg.endDist / cell).toInt().coerceIn(0, n - 1)
-                for (k in k0..k1) {
-                    if (ratio[k].isNaN()) ratio[k] = 1.0
-                    if (extraPace[k].isNaN()) extraPace[k] = 0.0
-                }
-            }
             val list = et.spans[seg.edge] ?: continue
             for (sp in list) {
                 val a = max(sp.start, seg.startOffset)
@@ -208,7 +282,7 @@ object TrafficMapper {
                     val (pa, pe) = paces(sp.item)
                     for (k in k0..k1) {
                         // 同じセルに複数の情報があれば遅い方
-                        ratio[k] = if (ratio[k].isNaN() || covered && ratio[k] == 1.0) r else min(ratio[k], r)
+                        ratio[k] = if (ratio[k].isNaN()) r else min(ratio[k], r)
                         if (!pa.isNaN()) absPace[k] = if (absPace[k].isNaN()) pa else max(absPace[k], pa)
                         if (!pe.isNaN()) extraPace[k] = if (extraPace[k].isNaN()) pe else max(extraPace[k], pe)
                     }

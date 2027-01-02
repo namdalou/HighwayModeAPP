@@ -22,6 +22,11 @@
 #                                                                  前の版からの主な変更（changes）も入れる
 #      releases/download/hwdb-YYYYMMDD/HighwayMode-v<版>-<版番号>.apk … データ同梱 APK
 #    中身が公開中と同じタイルは、公開中のファイルのバイト列をそのまま使う（差分ファイルを小さくするため）。
+#  - オービス（v2.30）: OpenStreetMap の登録を毎週取り直し、リポジトリの一覧で補ってから入れる（決まりは core の CameraCatalog）。
+#      ・data/orbis.csv     … OpenStreetMap にまだ無いもの（公開された情報のキロポストから位置を計算したもの）
+#      ・data/orbis-osm.csv … OpenStreetMap にあるもののうち、撤去されたもの・半固定式のもの
+#    この 2 つを直して main に入れると、次の実行（毎週・手動）で地図データに反映される。か所の数と、直した方がよい行は
+#    実行結果の「オービス」に出る。書き方のまちがいがあるときは、どの行かを出して失敗にする（公開中のデータはそのまま）
 #  - アプリの配布 URL は自動で
 #      https://github.com/<このリポジトリ>/releases/download/hwdb-latest/hwdb-manifest.json
 #    になる（ビルド時に埋め込み。アプリの設定画面で変更も可）。
@@ -151,8 +156,12 @@ jobs:
             nwr/shop nwr/tourism=information,hotel,motel,guest_house nwr/leisure=dog_park \
             -o filtered.osm.pbf --overwrite
           osmium add-locations-to-ways filtered.osm.pbf -o located.osm.gz -f osm.gz,locations_on_ways=true --overwrite
-          rm -f japan.osm.pbf
-          ls -lh filtered.osm.pbf located.osm.gz
+          # オービスがどの道路（一般道も）の上にあるかと、向きの情報（取締りのリレーション）。一般道のオービスを
+          # 横の高速道路に付けないために使う（上の絞り込みには一般道が入っていないので、別に取り出す）
+          osmium tags-filter japan.osm.pbf n/highway=speed_camera r/type=enforcement -o cams.osm.pbf --overwrite
+          osmium getparents japan.osm.pbf -I cams.osm.pbf --add-self -o cameras.osm.gz -f osm.gz --overwrite
+          rm -f japan.osm.pbf cams.osm.pbf
+          ls -lh filtered.osm.pbf located.osm.gz cameras.osm.gz
 
       - name: Build HWDB
         run: |
@@ -160,14 +169,16 @@ jobs:
           DT="$PWD/datatool/build/install/datatool/bin/datatool"
           echo "DT=$DT" >> "$GITHUB_ENV"
           mkdir -p work out
-          "$DT" osm --in "$PWD/located.osm.gz" --out "$PWD/work/new.hwdb" --meta "osmTimestamp=$OSM_TIME"
+          "$DT" osm --in "$PWD/located.osm.gz" --out "$PWD/work/new.hwdb" --meta "osmTimestamp=$OSM_TIME" \
+            --orbis "$PWD/data/orbis.csv" --orbis-osm "$PWD/data/orbis-osm.csv" \
+            --camera-refs "$PWD/cameras.osm.gz" --camera-report "$PWD/work/cameras.txt"
           NEW_VERSION=$("$DT" meta --key dataVersion "$PWD/work/new.hwdb" | tail -n 1)
           case "$NEW_VERSION" in
             [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]) ;;
             *) echo "::error::作った地図データの版が読めません: $NEW_VERSION"; exit 1 ;;
           esac
           echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
-          rm -f located.osm.gz filtered.osm.pbf
+          rm -f located.osm.gz filtered.osm.pbf cameras.osm.gz
 
       - name: Fetch the published data
         run: |
@@ -357,6 +368,7 @@ jobs:
           if [ -f "rel/$OUT_NAME.aab" ]; then FILES+=("rel/$OUT_NAME.aab"); fi
           {
             echo "全国の高速道路・有料道路・都市高速・主要バイパス・SA/PA・オービス（OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0）。"
+            echo "オービスは、OpenStreetMap にまだ無いものを、報道などで公開された情報から補っています（位置はおおよそ。一覧は data/orbis.csv）。"
             echo ""
             echo "- 地図データの版: $NEW_VERSION（元データの時点: ${OSM_TIME:-不明}）"
             if [ -n "$PREV_VERSION" ]; then echo "- 前の版: $PREV_VERSION"; fi
@@ -423,6 +435,15 @@ jobs:
               head -n 120 work/diff-report.txt
               echo '```'
             fi
+            if [ -s work/cameras.txt ]; then
+              echo ""
+              echo "### オービス"
+              echo ""
+              echo '```'
+              cat work/cameras.txt
+              echo '```'
+              echo "※ の行は、data/orbis.csv・data/orbis-osm.csv を直した方がよいところです。"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       # 公開しなかったが変わったとき・check のときは、作ったファイルと記録を残す（確かめるため）
@@ -435,6 +456,7 @@ jobs:
             out/
             work/diff-report.txt
             work/notice.txt
+            work/cameras.txt
           retention-days: 14
           if-no-files-found: ignore
 

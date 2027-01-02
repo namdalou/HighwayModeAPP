@@ -314,12 +314,32 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
         // ---- オービス
         val cam = ui.section(
             c, "オービス",
-            "地図データの速度取締機（OpenStreetMap）に加えて、自分で登録・取り込みした地点を表示します。位置は網羅されていません。制限速度を守って運転してください。"
+            "地図データのオービスに、自分で登録・取り込みした地点を加えて表示します。すべてを網羅したものではなく、位置のずれや、撤去されたものが残っていることもあります。" +
+                "位置が違うときは、その場所で登録すると、登録した位置に置き換わります。制限速度を守って運転してください。"
         )
+        val camData = ui.infoRow(cam, "地図データのオービス", "読み込み中…")
+        refreshers += {
+            SettingsDialogs.cameraSummary(this) { count, note ->
+                camData.value(count, SettingsUi.C_TITLE)
+                camData.summary(note)
+            }
+        }
         val camRow = ui.actionRow(cam, "登録した地点", "現在地の登録・CSV の取り込みと書き出し・削除") {
             SettingsDialogs.showCameras(this, this) { refreshAll() }
         }
         refreshers += { camRow.value("${UserCameraStore(this).count()} 件") }
+        val hiddenRow = ui.actionRow(cam, "表示しないオービス", "押すと、すべて元に戻します") {
+            ui.confirm("表示しないオービス", "「表示しない」にしたオービスを、すべて元に戻しますか？", "元に戻す") {
+                prefs.hiddenCameras = emptySet()
+                EngineHost.reloadUserCameras()
+                refreshAll()
+            }
+        }
+        refreshers += {
+            val n = prefs.hiddenCameras.size
+            hiddenRow.shown(n > 0)
+            hiddenRow.value("$n 件")
+        }
 
         // ---- 地図データ
         val map = ui.section(c, "地図データ", "地図 © OpenStreetMap contributors（ODbL）。施設・設備・ETC 専用の情報は OpenStreetMap の登録内容によります。地図データは毎週作り直し、変わったところがあるときだけ新しい版になります（更新では、変わったところだけを取ります）。")
@@ -446,7 +466,7 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             SettingsDialogs.editKey(this, prefs.trafficProvider) { update() }
         }
         guideRow = ui.actionRow(tr, "API キーの取り方", null) { SettingsDialogs.showKeyGuide(this, prefs.trafficProvider) }
-        testRow = ui.actionRow(tr, "キーを確かめる", "1 回だけ問い合わせて、キーが使えるか確かめます") {
+        testRow = ui.actionRow(tr, "キーを確かめる", "東名高速（横浜町田IC 付近）のいまの流れを取得して、情報が届くか確かめます") {
             testRow.value("確かめています…", SettingsUi.C_SUB)
             SettingsDialogs.testKey(this, prefs.trafficProvider, prefs.trafficKey(prefs.trafficProvider)) { ok, msg ->
                 testRow.value(msg, if (ok) SettingsUi.C_OK else SettingsUi.C_DANGER)
@@ -466,15 +486,15 @@ class SettingsActivity : Activity(), SettingsDialogs.CameraFileActions {
             val t = EngineHost.latest?.traffic
             val p = prefs.trafficProvider
             val message = t?.message
-            val fetched = t?.fetchedWallMs
+            val state = t?.let { TrafficText.summary(it) }
             val text = when {
                 p == "none" -> "使っていません（自車の走行から渋滞を推定）"
                 prefs.trafficKey(p).isBlank() -> "API キーを入れると使えます"
-                message != null -> message
-                fetched != null -> "${Formats.clock(fetched)} に取得（${t.provider ?: SettingsDialogs.providerName(p)}）"
+                message != null -> message + (state?.let { "\n前回: $it" } ?: "")
+                state != null -> state
                 else -> "高速道路を走行中に取得します"
             }
-            status.value(text, SettingsUi.C_SUB)
+            status.value(text, if (p != "none" && (message != null || t?.let { TrafficText.covered(it) } == false)) SettingsUi.C_WARN else SettingsUi.C_SUB)
         }
     }
 

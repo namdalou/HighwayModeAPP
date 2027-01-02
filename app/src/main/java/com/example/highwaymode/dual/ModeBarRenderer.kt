@@ -387,7 +387,7 @@ class ModeBarRenderer(var density: Float) {
             cam != null -> {
                 badge = "オービス"
                 badgeColor = cRed
-                main = "${Formats.distance(cam.distanceM)}先"
+                main = Formats.cameraAhead(cam)
                 sub = cam.maxspeedKmh?.let { "制限${it}km/h" }
             }
             closure != null -> {

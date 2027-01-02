@@ -1,5 +1,7 @@
 package com.example.highwaymode.core.facility
 
+import com.example.highwaymode.core.camera.CameraCatalog
+import com.example.highwaymode.core.camera.CameraTags
 import com.example.highwaymode.core.geo.Geo
 import com.example.highwaymode.core.graph.Edge
 import com.example.highwaymode.core.graph.EdgeProjection
@@ -32,7 +34,8 @@ import kotlin.math.sqrt
  *    （本線から直接入れる）ときと、バイパス（一般道）のすぐ左側にあるときだけ。名前の無い区域・SA の中の店などは、
  *    近くの SA・PA の一部として扱い、別の施設としては出さない。
  *  - ETC 専用: スマート IC、名称の「ETC専用」、出口ランプ上の料金所の payment:cash=no 等。
- *  - オービス: 道路上のノードはその車線（direction=forward/backward も考慮）、道路外はその左側の車線に付ける。
+ *  - オービス: 地図データの作成で決めた車の進む方位（v2.30）の、いちばん近い車線に付ける。方位が無ければ、
+ *    道路上のノードはその車線（direction=forward/backward も考慮）、道路外はその左側の車線。
  */
 object FacilityExtractor {
 
@@ -1178,6 +1181,14 @@ object FacilityExtractor {
 
     // ------------------------------------------------------------------ オービス
 
+    /**
+     * オービスを車線に付ける。
+     *
+     * 地図データ（HWDB）のオービスには、作成のときに決めた車の進む方位（[CameraTags.BEARING]）が付いている（v2.30）。
+     * 方位があれば、その向きの車線のうちいちばん近い 1 本だけに付ける。
+     * 方位が無いもの（対面通行の道路で向きの分からないもの・オンラインで取得した地図・v2.29 までの地図データ）は、
+     * 道路の上のノードはその道路に、道路の横のものは左側の車線に付ける。
+     */
     private fun anchorCamera(
         graph: RoadGraph,
         nodeId: Long,
@@ -1188,40 +1199,60 @@ object FacilityExtractor {
     ) {
         val tags = node.tags
         val user = nodeId < 0 || tags["source"] == "user"
+        val semi = tags[CameraTags.KIND] == CameraTags.SEMI
         val f = Facility(
             id = "c$nodeId", type = FacilityType.CAMERA,
-            baseName = (nameOf(tags)?.takeIf { it != "オービス" } ?: "速度取締機"),
+            baseName = (nameOf(tags)?.takeIf { it != "オービス" } ?: if (semi) "半固定式オービス" else "速度取締機"),
             rawName = nameOf(tags) ?: "", lat = node.lat, lon = node.lon,
             etcOnly = false, etcReason = null, exitRef = null, destination = null
         )
         f.maxspeedKmh = RoadAttr.parseMaxspeed(tags["maxspeed"])
         f.cameraType = tags["camera:type"] ?: tags["speed_camera:type"] ?: tags["enforcement:type"] ?: tags["type:ja"]
         f.userDefined = user
+        f.semiFixed = semi
+        f.positionErrorM = tags[CameraTags.ACCURACY]?.toIntOrNull()
+        f.checkedYm = tags[CameraTags.CHECKED]
+        f.supplemented = nodeId >= CameraCatalog.ID_BASE
         val dirTag = tags["direction"]?.trim()?.lowercase()
-        val userBearing = tags["user:bearing"]?.toDoubleOrNull()
-        var anchored = false
-        if (occs != null) {
-            for (o in occs) {
-                if (!isAnchorSpot(graph, o)) continue
-                val e = graph.edges[o.edge]
-                val ok = when (dirTag) {
-                    "forward" -> e.forwardOnWay
-                    "backward" -> !e.forwardOnWay
-                    else -> true
+        val built = tags[CameraTags.BEARING]?.toDoubleOrNull()
+        // 道路の上のノード
+        val spots = occs?.filter { isAnchorSpot(graph, it) } ?: emptyList()
+        if (spots.isNotEmpty()) {
+            fun brg(o: Occ): Double = graph.edges[o.edge].let { it.bearingAt(it.cum[o.index]) }
+            var use = when {
+                built != null -> spots.filter { abs(Geo.diffDeg(brg(it), built)) <= 60.0 }
+                dirTag == "forward" -> spots.filter { graph.edges[it.edge].forwardOnWay }
+                dirTag == "backward" -> spots.filter { !graph.edges[it.edge].forwardOnWay }
+                else -> {
+                    // 数字の direction（機械の向き）。一方通行の車線と合わないときは使わない（車線の向きの方が確か）
+                    val b = CameraTags.travelBearing(dirTag)
+                    if (b == null) spots else spots.filter { abs(Geo.diffDeg(brg(it), b)) <= 60.0 }.ifEmpty { spots }
                 }
-                if (!ok) continue
-                perEdge[o.edge].add(FacilityAnchor(f, o.edge, e.cum[o.index]))
-                anchored = true
             }
+            // 分岐の地点にある 1 つのオービスを、本線とランプの両方には付けない
+            if (built != null && use.any { !graph.edges[it.edge].attr.isLink }) use = use.filter { !graph.edges[it.edge].attr.isLink }
+            for (o in use) perEdge[o.edge].add(FacilityAnchor(f, o.edge, graph.edges[o.edge].cum[o.index]))
+            if (use.isNotEmpty()) return
         }
-        if (anchored) return
-        // 道路外（路側・門型）に登録されたもの → 近くの車線へ
+        // 道路の外（路側・門型）に登録されたもの・位置を計算したもの → 近くの車線へ
         val radius = if (user) params.userCameraRadius else params.cameraRadius
         val near = graph.nearby(node.lat, node.lon, radius)
+        val userBearing = tags["user:bearing"]?.toDoubleOrNull()
+        val bearing = built ?: userBearing ?: CameraTags.travelBearing(dirTag)
+        if (bearing != null && !user) {
+            // 1 つのオービスは 1 本の車線に（ランプと本線がほとんど同じ近さなら本線）
+            val p = near.filter { abs(Geo.diffDeg(graph.edges[it.edge].bearingAt(it.offset), bearing)) <= 60.0 }
+                .minByOrNull { it.dist + if (graph.edges[it.edge].attr.isLink) 8.0 else 0.0 }
+            if (p != null) {
+                perEdge[p.edge].add(FacilityAnchor(f, p.edge, p.offset))
+                return
+            }
+            if (built != null) return
+        }
         val best = HashMap<Long, EdgeProjection>() // (wayId, 向き) ごとに最近傍
         for (p in near) {
             val e = graph.edges[p.edge]
-            val ok = if (userBearing != null) {
+            val ok = if (user && userBearing != null) {
                 abs(Geo.diffDeg(e.bearingAt(p.offset), userBearing)) < 45.0
             } else {
                 // 日本の取締機は進行方向の左側か車線の上 → 右側に離れているものは対向車線用

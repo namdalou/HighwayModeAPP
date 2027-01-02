@@ -64,8 +64,30 @@ class FacilityView(
     /** カーナビの案内（「ここで降ります」「→ 東名高速道路 東京方面」など。無ければ null） */
     val navNote: String? = null,
     /** 手前の区間にある混雑（渋滞ほどではない遅い区間）の長さ [m]（v2.23） */
-    val slowBeforeM: Double = 0.0
-)
+    val slowBeforeM: Double = 0.0,
+    /** オービス: 半固定式（可搬式の機械を、ときどき置く場所。v2.30） */
+    val semiFixed: Boolean = false,
+    /**
+     * オービス: 位置の誤差の目安 [m]（v2.30）。キロポストから計算した、おおよその位置のときだけ。
+     * 計算上の位置を過ぎても、この長さだけ走るまでは [distanceM] 0 で残る（実際の機械が少し先にあるかもしれないため）
+     */
+    val positionErrorM: Int? = null,
+    /** オービス: あると確かめられた、いちばん新しい情報の年月（YYYY-MM。v2.30） */
+    val checkedYm: String? = null,
+    /** オービス: OpenStreetMap ではなく、公開された情報から補ったもの（v2.30） */
+    val supplemented: Boolean = false
+) {
+    /** おおよその位置のオービスで、機械があるかもしれない範囲に入っている（v2.30） */
+    val aroundHere: Boolean get() = positionErrorM != null && distanceM <= positionErrorM
+
+    /** 距離・到着予定だけを替えた写し */
+    fun at(distanceM: Double, etaEpochMs: Long, travelSec: Double) = FacilityView(
+        id, type, name, displayName, distanceM, etaEpochMs, travelSec, amenities, etcOnly, etcReason, pois, lat, lon,
+        exitRef, destination, directionNote, typeInferred, flowBefore, jamBeforeM, trafficNote, closedBefore,
+        maxspeedKmh, cameraType, userDefined, noExit, jamEndM, navExit, navNote, slowBeforeM,
+        semiFixed, positionErrorM, checkedYm, supplemented
+    )
+}
 
 /** カーナビ（Google マップ）の案内との連携の状態 */
 class NavView(
@@ -105,7 +127,12 @@ class TrafficView(
     /** 次の渋滞が「混雑」だけ（渋滞ほど遅くない区間だけ。表示を「混雑」にする。v2.23） */
     val nextJamSlowOnly: Boolean = false,
     /** 取得・照合の様子と前方の渋滞の一覧（開発者向け設定の「渋滞情報（確認用）」。v2.23） */
-    val diag: List<String> = emptyList()
+    val diag: List<String> = emptyList(),
+    /**
+     * 前方のどこまで、いまの渋滞情報があるか [m]（v2.30）。0 = この先の道路の情報が届いていない、null = まだ分からない。
+     * 「渋滞なし」と出すのは、この範囲だけ（v2.29 までは、情報が空でも「渋滞なし」と出していた）
+     */
+    val coveredAheadM: Double? = null
 )
 
 /** 車両の状態（Android Auto 接続時） */

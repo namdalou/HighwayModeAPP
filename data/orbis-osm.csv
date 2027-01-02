@@ -1,0 +1,27 @@
+﻿# OpenStreetMap に登録されているオービスのうち、地図データに入れるときに直すもの。毎週の地図データの作成（build-hwdb）で使う。
+#
+# ・「扱い」が 消す … 撤去されたのに OpenStreetMap に残っているもの。地図データに入れない。
+#   「扱い」が 直す … 「種類」（固定式・半固定式）・「進む方位」（そこを走る車の向き。北=0・東=90）のうち、書いてある項目だけを足す。
+# ・「OSMの番号」は OpenStreetMap のノードの番号（https://www.openstreetmap.org/node/番号 で見られる）。
+# ・OpenStreetMap の方が直されて番号が無くなったら、その行は使われなくなる（実行結果に出る）。
+OSMの番号,扱い,種類,進む方位,路線,向き,キロポスト,確認年月,出典,メモ
+1998515041,直す,半固定式,,阪神高速12号守口線,大阪市内方面,,2024-06,https://detail.chiebukuro.yahoo.co.jp/qa/question_detail/q13299321058,守口料金所を過ぎて最初の非常駐車帯
+14184087178,直す,半固定式,,長野自動車道,下り,50.1,2026-03,https://kuruma-news.jp/post/1040379/2,
+14295474054,直す,半固定式,,沖縄自動車道,上り,19.4,2026-03,https://kuruma-news.jp/post/1040379/2,
+1834730147,消す,,,名神高速道路,下り,446.7,2017-07,https://home.kingsoft.jp/news/transport/motorfan/10002063.html,撤去
+1998682620,消す,,,名神高速道路,下り,430.7,2020-12,https://news.infoseek.co.jp/article/motorfan_10017809/,撤去
+832650215,消す,,,中国自動車道,上り,49,2018-04,https://clicccar.com/2018/04/29/584648/,撤去
+31295427,消す,,,首都高速都心環状線,外回り,,2018-03,https://news.infoseek.co.jp/article/motorfan_10003808/,撤去（芝公園）
+577524525,消す,,,首都高速4号新宿線,下り,,2019-03,https://news.infoseek.co.jp/article/motorfan_10012955/,撤去（三宅坂JCTの先）
+5607484647,消す,,,首都高速神奈川3号狩場線,,,2020-12,https://news.infoseek.co.jp/article/motorfan_10017799/,撤去（浦舟町）
+6743732060,消す,,,首都高速神奈川3号狩場線,,,2020-12,https://news.infoseek.co.jp/article/motorfan_10017799/,撤去（浦舟町）
+612807214,消す,,,松山自動車道,下り,104.4,2023-12,https://minkara.carview.co.jp/userid/767968/blog/47405683/,撤去（いよ西条ICと石鎚山SAの間）
+3999960984,消す,,,名阪国道,下り,61.8,2025-05,https://detail.chiebukuro.yahoo.co.jp/qa/question_detail/q13315034238,撤去（福住ICと高峰SAの間）
+1998495142,消す,,,阪神高速1号環状線,右回り,7.6,2024-02,https://kuruma-news.jp/post/742041,撤去（夕陽丘。近くの半固定式に替わった）
+1998530522,消す,,,阪神高速13号東大阪線,東大阪方面,5.6,2024-05,https://detail.chiebukuro.yahoo.co.jp/qa/question_detail/q13297440598,撤去（高井田）
+1830690328,消す,,,阪神高速14号松原線,松原方面,,2023-10,https://mao.5ch.io/test/read.cgi/way/1637074010/674-n,撤去（駒川）
+3777298083,消す,,,阪神高速14号松原線,松原方面,,2023-10,https://mao.5ch.io/test/read.cgi/way/1637074010/674-n,撤去（駒川）
+3999991404,消す,,,阪神高速14号松原線,大阪市内方面,,2023-10,https://mao.5ch.io/test/read.cgi/way/1637074010/674-n,撤去
+519663394,消す,,,阪神高速14号松原線,大阪市内方面,,2023-10,https://mao.5ch.io/test/read.cgi/way/1637074010/674-n,撤去
+527123093,消す,,,阪神高速15号堺線,堺方面,,2023-12,https://plaza.rakuten.co.jp/tabiyuki/diary/202312060000/,撤去（住之江の先）
+1998540836,消す,,,阪神高速16号大阪港線,天保山方面,,2023-10,https://mao.5ch.io/test/read.cgi/way/1637074010/674-n,撤去（波除の手前）

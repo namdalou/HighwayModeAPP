@@ -267,7 +267,7 @@ class TrackingService : Service() {
             EngineStatus.ON_HIGHWAY -> {
                 val next = s.facilities.firstOrNull { !it.noExit } ?: s.facilities.firstOrNull()
                 val cam = s.cameras.firstOrNull()?.takeIf { it.distanceM < 2000 }
-                (if (cam != null) "オービス ${Formats.distance(cam.distanceM)}先" else s.roadName ?: "高速道路") to (next?.let {
+                (if (cam != null) "オービス ${Formats.cameraAhead(cam)}" else s.roadName ?: "高速道路") to (next?.let {
                     "次: ${it.displayName}  ${Formats.distance(it.distanceM)}  ${Formats.etaLabel(it.etaEpochMs)}"
                 } ?: "前方の施設を検索中")
             }

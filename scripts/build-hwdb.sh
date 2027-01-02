@@ -23,5 +23,11 @@ osmium tags-filter "$WORK/japan.osm.pbf" \
   nwr/shop nwr/tourism=information,hotel,motel,guest_house nwr/leisure=dog_park \
   -o "$WORK/filtered.osm.pbf" --overwrite
 osmium add-locations-to-ways "$WORK/filtered.osm.pbf" -o "$WORK/located.osm.gz" -f osm.gz,locations_on_ways=true --overwrite
-./gradlew -q :datatool:run --args="osm --in $PWD/$WORK/located.osm.gz --out $PWD/$OUT"
+# オービスがどの道路（一般道も）の上にあるかと、向きの情報（一般道のオービスを、横の高速道路に付けないため）
+osmium tags-filter "$WORK/japan.osm.pbf" n/highway=speed_camera r/type=enforcement -o "$WORK/cams.osm.pbf" --overwrite
+osmium getparents "$WORK/japan.osm.pbf" -I "$WORK/cams.osm.pbf" --add-self -o "$WORK/cameras.osm.gz" -f osm.gz --overwrite
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+./gradlew -q :datatool:installDist
+datatool/build/install/datatool/bin/datatool osm --in "$WORK/located.osm.gz" --out "$OUT" \
+  --orbis data/orbis.csv --orbis-osm data/orbis-osm.csv --camera-refs "$WORK/cameras.osm.gz"
 echo "作成しました: $OUT"

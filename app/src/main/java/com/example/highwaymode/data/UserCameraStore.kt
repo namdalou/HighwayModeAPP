@@ -86,6 +86,15 @@ class UserCameraStore(context: Context) {
         return list.size - keep.size
     }
 
+    /** 1 件だけ消す。@return 消したら true */
+    fun remove(id: Long): Boolean {
+        val list = load()
+        val keep = list.filter { it.id != id }
+        if (keep.size == list.size) return false
+        save(keep)
+        return true
+    }
+
     fun clear() {
         file.delete()
     }

@@ -9,8 +9,12 @@ import com.example.highwaymode.core.engine.EngineStatus
 import com.example.highwaymode.core.net.HttpStatusException
 import com.example.highwaymode.core.traffic.GoogleRoutesTrafficProvider
 import com.example.highwaymode.core.traffic.HereTrafficProvider
+import com.example.highwaymode.core.traffic.RouteCorridor
 import com.example.highwaymode.core.traffic.TomTomTrafficProvider
+import com.example.highwaymode.core.traffic.TrafficData
+import com.example.highwaymode.core.traffic.TrafficMapper
 import com.example.highwaymode.core.traffic.TrafficProvider
+import com.example.highwaymode.core.traffic.TrafficQuery
 import com.example.highwaymode.data.Prefs
 import com.example.highwaymode.engine.EngineHost
 import com.example.highwaymode.engine.RunDiagnostics
@@ -37,9 +41,9 @@ class TrafficUpdater(context: Context) {
     private var lastCheckMs = 0L
     private var failures = 0
     /** 前回問い合わせた経路（外れたかどうかの判定用） */
-    private var lastQuery: com.example.highwaymode.core.traffic.TrafficQuery? = null
+    private var lastQuery: TrafficQuery? = null
     private var lastRouteCheckMs = 0L
-    /** 取得元（同じ取得元・キー・範囲なら使い回す。TomTom は前回の一覧を覚えておくため） */
+    /** 取得元（同じ取得元・キーなら使い回す。TomTom は、続けて取り直したときに読んだタイルを使い回すため） */
     private var cachedProvider: TrafficProvider? = null
     private var cachedProviderKey = ""
     @Volatile
@@ -90,13 +94,11 @@ class TrafficUpdater(context: Context) {
         val p = prefs.trafficProvider
         val key = prefs.trafficKey(p)
         if (key.isBlank()) return null
-        val short = prefs.trafficShortRange
-        val id = "$p|${key.hashCode()}|$short"
+        val id = "$p|${key.hashCode()}"
         cachedProvider?.let { if (cachedProviderKey == id) return it }
         val prov = when (p) {
             "here" -> HereTrafficProvider(key)
-            // 道路の流れ（タイル）は前方 40km まで（通信量を抑える設定では 25km）
-            "tomtom" -> TomTomTrafficProvider(key, if (short) 25_000.0 else TomTomTrafficProvider.DEFAULT_FLOW_RANGE_M)
+            "tomtom" -> TomTomTrafficProvider(key)
             "google" -> GoogleRoutesTrafficProvider(key)
             else -> null
         }
@@ -109,8 +111,8 @@ class TrafficUpdater(context: Context) {
      * いまの前方経路の先 [ROUTE_CHECK_M] までが、前回問い合わせた経路から [ROUTE_OFF_M] 以上離れているか
      * （JCT で別の路線に入った・予想と違う分岐に進んだ）
      */
-    private fun leftQueriedRoute(old: com.example.highwaymode.core.traffic.TrafficQuery, now: com.example.highwaymode.core.traffic.TrafficQuery): Boolean {
-        val corridor = com.example.highwaymode.core.traffic.RouteCorridor(old)
+    private fun leftQueriedRoute(old: TrafficQuery, now: TrafficQuery): Boolean {
+        val corridor = RouteCorridor(old)
         var checked = 0
         for (i in now.lat.indices) {
             if (now.dist[i] > ROUTE_CHECK_M) break
@@ -191,11 +193,7 @@ class TrafficUpdater(context: Context) {
                     traveledSinceFetch = 0.0
                     failures = 0
                     lastQuery = q
-                    EngineHost.post {
-                        it.setTraffic(data)
-                        // 一部（事故・規制の一覧、または道路の流れ）だけ取得できなかったときは、その旨を出す
-                        it.trafficMessage = data.warning?.let { w -> "渋滞情報: $w" }
-                    }
+                    deliver(data)
                     Log.i(TAG, "${prov.name}: ${data.items.size} items, ${q.lengthM / 1000} km")
                 } catch (e: Exception) {
                     failures++
@@ -207,6 +205,25 @@ class TrafficUpdater(context: Context) {
                     }
                     Log.w(TAG, msg, e)
                     EngineHost.post { it.trafficMessage = msg }
+                }
+            }
+        }
+    }
+
+    /**
+     * 取得した情報をエンジンに渡す。道路との照合は情報の件数が多いと時間がかかるので、位置の計算を止めないように
+     * このスレッドで済ませてから渡す（道路グラフはエンジンのスレッドで受け取る。グラフは作ったあと変わらない。v2.30）
+     */
+    private fun deliver(data: TrafficData) {
+        EngineHost.post { e ->
+            val g = e.graph
+            handler.post {
+                if (!running) return@post
+                val mapped = if (g.isEmpty) null else TrafficMapper.annotate(g, data)
+                EngineHost.post {
+                    it.setTraffic(data, mapped)
+                    // 一部（事故・規制、または道路の流れ）だけ取得できなかったときは、その旨を出す
+                    it.trafficMessage = data.warning?.let { w -> "渋滞情報: $w" }
                 }
             }
         }

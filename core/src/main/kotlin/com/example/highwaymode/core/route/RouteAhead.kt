@@ -250,10 +250,7 @@ class RouteAheadBuilder(
     ) {
         if (!seen.add(f.id)) return
         if (f.type == FacilityType.CAMERA) {
-            // 同じ取締機が門型の両端など 2 ノードで登録されている場合だけ除く
-            if (out.none { it.facility.type == FacilityType.CAMERA && abs(distance - it.distance) < 60.0 }) {
-                out.add(UpcomingFacility(f, distance, edge, offset))
-            }
+            addCamera(out, UpcomingFacility(f, distance, edge, offset))
             return
         }
         // 同名・同種別が 3km 以内に重複（出口分岐ノードと SA/PA 区域など）→ 先の方を残す。
@@ -274,7 +271,39 @@ class RouteAheadBuilder(
         out.add(UpcomingFacility(f, distance, edge, offset))
     }
 
+    /**
+     * オービスを加える。
+     *  - 60m 以内に並ぶものは 1 つにする（門型の両端・車線ごとに登録されたもの）。
+     *  - 利用者が登録した地点の近く（[replaceRange]）にある地図データのオービスは、登録した方に置き換える（v2.30。
+     *    地図データの位置がずれているとき、正しい場所で登録すれば直るように）。取締速度・種類は地図データの分を引き継ぐ。
+     */
+    private fun addCamera(out: MutableList<UpcomingFacility>, u: UpcomingFacility) {
+        fun near(other: UpcomingFacility, range: Double) =
+            other.facility.type == FacilityType.CAMERA && abs(u.distance - other.distance) < range
+        val f = u.facility
+        if (f.userDefined) {
+            if (out.any { it.facility.userDefined && near(it, SAME_CAMERA_M) }) return
+            val known = out.filter { !it.facility.userDefined && near(it, replaceRange(it.facility)) }
+            out.removeAll(known)
+            val best = known.minByOrNull { abs(u.distance - it.distance) }?.facility
+            out.add(if (best == null) u else UpcomingFacility(f.withCameraInfo(best), u.distance, u.edge, u.offset))
+            return
+        }
+        val i = out.indexOfFirst { it.facility.userDefined && near(it, replaceRange(f)) }
+        if (i >= 0) {
+            val r = out[i]
+            out[i] = UpcomingFacility(r.facility.withCameraInfo(f), r.distance, r.edge, r.offset)
+            return
+        }
+        if (out.none { near(it, SAME_CAMERA_M) }) out.add(u)
+    }
+
     companion object {
+        /** 同じオービスとみなす間隔 [m] */
+        private const val SAME_CAMERA_M = 60.0
+        /** 利用者の登録と、地図データのオービスを、同じものとみなす間隔 [m]（おおよその位置のものは、誤差の分だけ広げる） */
+        private fun replaceRange(known: Facility): Double = maxOf(400.0, (known.positionErrorM ?: 0) + 100.0)
+
         fun isDisplayable(f: Facility): Boolean = f.type != FacilityType.TB || f.baseName.isNotEmpty() || f.etcOnly
 
         /** 並行する車線を辿る長さの上限 */

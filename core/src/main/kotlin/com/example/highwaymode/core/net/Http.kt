@@ -56,7 +56,9 @@ object Http {
         val body: ByteArray? = null,
         val headers: Map<String, String> = emptyMap(),
         val connectTimeoutMs: Int = 15_000,
-        val readTimeoutMs: Int = 60_000
+        val readTimeoutMs: Int = 60_000,
+        /** 読み終えた接続を閉じずに、同じ相手への次の問い合わせに使い回す（続けて何枚も読むとき。v2.30） */
+        val keepAlive: Boolean = false
     )
 
     /** レスポンス本文を処理する。2xx 以外は HttpStatusException */
@@ -64,6 +66,7 @@ object Http {
         cancel?.check()
         val conn = URI.create(req.url).toURL().openConnection() as HttpURLConnection
         cancel?.register(conn)
+        var done = false
         try {
             conn.requestMethod = req.method
             conn.connectTimeout = req.connectTimeoutMs
@@ -87,13 +90,13 @@ object Http {
                 }
                 throw HttpStatusException(code, "HTTP $code ${hostOf(req.url)} ${err.replace(Regex("\\s+"), " ").take(300)}")
             }
-            return decode(conn, conn.inputStream).use { handle(code, conn, it) }
+            return decode(conn, conn.inputStream).use { handle(code, conn, it) }.also { done = true }
         } catch (e: IOException) {
             if (cancel?.cancelled == true) throw CancelledException()
             throw e
         } finally {
             cancel?.unregister(conn)
-            conn.disconnect()
+            if (!done || !req.keepAlive) conn.disconnect()
         }
     }
 
@@ -101,8 +104,11 @@ object Http {
         execute(Request(url, headers = headers, readTimeoutMs = timeoutMs), cancel) { _, _, body -> readText(body, Int.MAX_VALUE) }
 
     /** 本文をそのまま（地図タイルなど。v2.23）。maxBytes を超えたら IOException */
-    fun getBytes(url: String, headers: Map<String, String> = emptyMap(), cancel: CancelToken? = null, timeoutMs: Int = 30_000, maxBytes: Int = 8 shl 20): ByteArray =
-        execute(Request(url, headers = headers, readTimeoutMs = timeoutMs), cancel) { _, _, body ->
+    fun getBytes(
+        url: String, headers: Map<String, String> = emptyMap(), cancel: CancelToken? = null, timeoutMs: Int = 30_000,
+        maxBytes: Int = 8 shl 20, keepAlive: Boolean = false
+    ): ByteArray =
+        execute(Request(url, headers = headers, readTimeoutMs = timeoutMs, keepAlive = keepAlive), cancel) { _, _, body ->
             val out = ByteArrayOutputStream(64 * 1024)
             val buf = ByteArray(64 * 1024)
             while (true) {

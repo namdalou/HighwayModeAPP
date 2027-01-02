@@ -249,6 +249,11 @@ class EngineSimulationTest {
         assertTrue("ETA 誤差が単純法より小さい", m.etaTotal[0] < m.etaTotal[1] && m.etaTotal[0] < m.etaTotal[2])
     }
 
+    /** 順調な区間（取得元は、順調な区間も知らせる） */
+    private fun smooth(pts: List<com.example.highwaymode.core.geo.LatLon>) = com.example.highwaymode.core.traffic.TrafficItem(
+        pts.map { it.lat }.toDoubleArray(), pts.map { it.lon }.toDoubleArray(), com.example.highwaymode.core.traffic.TrafficKind.FLOW, 1.0
+    )
+
     @Test
     fun congestedDrive_withTrafficInfo_etaKnowsJamInAdvance() {
         val jam = JamZone(11_500.0, 14_500.0, 20.0)
@@ -263,10 +268,7 @@ class EngineSimulationTest {
                 com.example.highwaymode.core.traffic.TrafficKind.JAM, 20.0 / (100.0 * 1.08), delaySec = 400.0, description = "渋滞"
             )
             e.setTraffic(
-                com.example.highwaymode.core.traffic.TrafficData(
-                    "TomTom", sim.wallMs(), listOf(item), true,
-                    cover.map { it.lat }.toDoubleArray(), cover.map { it.lon }.toDoubleArray()
-                )
+                com.example.highwaymode.core.traffic.TrafficData("TomTom", sim.wallMs(), listOf(item, smooth(cover)))
             )
         })
         assertTrue(m.matchRate > 0.995)
@@ -289,10 +291,7 @@ class EngineSimulationTest {
                 pts.map { it.lat }.toDoubleArray(), pts.map { it.lon }.toDoubleArray(),
                 com.example.highwaymode.core.traffic.TrafficKind.JAM, 0.2, speedKmh = 20.0, description = "渋滞"
             )
-            return com.example.highwaymode.core.traffic.TrafficData(
-                "HERE", sim.wallMs(), listOf(item), true,
-                cover.map { it.lat }.toDoubleArray(), cover.map { it.lon }.toDoubleArray()
-            )
+            return com.example.highwaymode.core.traffic.TrafficData("HERE", sim.wallMs(), listOf(item, smooth(cover)))
         }
         var fetched = 0
         var trendSeen = false

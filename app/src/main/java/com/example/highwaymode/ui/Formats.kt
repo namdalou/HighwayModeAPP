@@ -1,5 +1,6 @@
 package com.example.highwaymode.ui
 
+import com.example.highwaymode.core.engine.FacilityView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,6 +29,22 @@ object Formats {
         m < 10_000 -> String.format(Locale.US, "%.1f", m / 1000.0) to "km"
         else -> (m / 1000.0).roundToInt().toString() to "km"
     }
+
+    /**
+     * 施設の距離。おおよその位置のオービスは「約1.2km」（100m 単位）、機械があるかもしれない範囲に入ったら「この付近」（v2.30）
+     */
+    fun distanceOf(f: FacilityView): String = when {
+        f.aroundHere -> AROUND_HERE
+        f.positionErrorM != null -> "約" + distance(round100(f.distanceM))
+        else -> distance(f.distanceM)
+    }
+
+    /** オービスまでの距離「1.2km先」「約1.2km先」「この付近」 */
+    fun cameraAhead(f: FacilityView): String = distanceOf(f).let { if (it == AROUND_HERE) it else it + "先" }
+
+    fun round100(m: Double): Double = (m / 100.0).roundToInt() * 100.0
+
+    private const val AROUND_HERE = "この付近"
 
     fun clock(epochMs: Long): String = clockFmt.get()!!.format(Date(epochMs))
 

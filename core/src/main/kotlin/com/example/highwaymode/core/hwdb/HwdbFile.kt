@@ -150,6 +150,9 @@ class HwdbFile private constructor(
         const val META_PREFECTURES = "prefectures"
         const val META_SOURCE = "source"
         const val META_LICENSE = "license"
+        /** オービスの数（全国）と、そのうちの半固定式の数（v2.30） */
+        const val META_CAMERAS = "cameras"
+        const val META_SEMI_CAMERAS = "semiCameras"
 
         val EMPTY = OsmTileData(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 

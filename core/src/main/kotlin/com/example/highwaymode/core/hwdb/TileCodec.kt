@@ -1,5 +1,6 @@
 package com.example.highwaymode.core.hwdb
 
+import com.example.highwaymode.core.camera.CameraTags
 import com.example.highwaymode.core.osm.OsmArea
 import com.example.highwaymode.core.osm.OsmNode
 import com.example.highwaymode.core.osm.OsmPoi
@@ -31,11 +32,16 @@ object TileCodec {
         "hwm:class"
     )
 
-    /** 出口分岐・料金所・オービスで使うタグ */
+    /**
+     * 出口分岐・料金所・オービスで使うタグ。
+     * 「hwm:」で始まるものは、地図データの作成でオービスに付けたもの（v2.30。[CameraTags]）。
+     * 読む側はキーを選ばないので、前の版のアプリでも読める（知らないタグとして使わないだけ）
+     */
     val NODE_KEYS = setOf(
         "highway", "barrier", "name", "name:ja", "official_name", "ref", "exit_to", "destination",
         "payment:cash", "payment:coins", "payment:notes", "payment:etc", "description", "note",
-        "maxspeed", "camera:type", "speed_camera:type", "enforcement:type", "type:ja", "direction"
+        "maxspeed", "camera:type", "speed_camera:type", "enforcement:type", "type:ja", "direction",
+        CameraTags.BEARING, CameraTags.KIND, CameraTags.ACCURACY, CameraTags.CHECKED
     )
 
     val AREA_KEYS = setOf("highway", "name", "name:ja", "official_name")
