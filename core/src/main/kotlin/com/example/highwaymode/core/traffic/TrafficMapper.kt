@@ -261,6 +261,9 @@ object TrafficMapper {
     /** 情報の無い所がこれより長く続いたら、そこから先は「情報なし」とみなす [m]（長いトンネルなどの短い抜けは気にしない） */
     private const val COVER_GAP_M = 2_000.0
 
+    /** 渋滞と渋滞の間の、情報の無い所がこれより短ければ、渋滞の続きとみなす [m]（v2.30.1。事故の場所・IC の中など） */
+    private const val BRIDGE_M = 1_000.0
+
     fun forRoute(route: RouteAhead, graph: RoadGraph, et: EdgeTraffic, cell: Double): RouteTraffic {
         val n = max(1, ceil(route.length / cell).toInt())
         val ratio = DoubleArray(n) { Double.NaN }
@@ -290,16 +293,54 @@ object TrafficMapper {
                 if (sp.item.kind != TrafficKind.FLOW) rawEvents.add(RouteEvent(d0, d1, sp.item.kind, sp.item.description, sp.item.delaySec, r))
             }
         }
-        // 同じ種類で隣接・重なる出来事はまとめる
+        bridge(cell, ratio, absPace, extraPace, rawEvents)
+        // 同じ種類で隣接・重なる出来事はまとめる（種類ごとに。v2.30.0 までは、渋滞と重なった 1 件の事故がいくつにも分かれ、
+        // 画面に同じ事故が 2 つ並ぶことがあった）
         val events = ArrayList<RouteEvent>()
+        val lastOf = HashMap<TrafficKind, Int>()
         for (e in rawEvents.sortedBy { it.start }) {
-            val last = events.lastOrNull()
-            if (last != null && last.kind == e.kind && e.start <= last.end + 150.0) {
-                events[events.size - 1] = RouteEvent(last.start, max(last.end, e.end), last.kind, last.description ?: e.description,
+            val i = lastOf[e.kind]
+            val last = i?.let { events[it] }
+            if (last != null && e.start <= last.end + 150.0) {
+                events[i] = RouteEvent(last.start, max(last.end, e.end), last.kind, last.description ?: e.description,
                     if (last.delaySec != null || e.delaySec != null) max(last.delaySec ?: 0.0, e.delaySec ?: 0.0) else null,
                     if (last.ratio != null && e.ratio != null) min(last.ratio, e.ratio) else last.ratio ?: e.ratio)
-            } else events.add(e)
+            } else {
+                lastOf[e.kind] = events.size
+                events.add(e)
+            }
         }
         return RouteTraffic(et.data.provider, et.data.fetchedWallMs, cell, ratio, events, et.data.totalDelaySec, absPace, extraPace)
+    }
+
+    /**
+     * 渋滞・混雑の途中で情報の抜けている短い所（[BRIDGE_M] まで）を、前後と同じ流れとみなして埋める（v2.30.1）。
+     * 事故の起きた所そのものは、取得元が「通行止め」とみなして速さを出さないことがある（新東名 上り 岡崎東IC の 435m）。
+     * 埋めないと、ひと続きの渋滞が 2 つに分かれて見え、そこの遅れも数えられない。順調な情報がある所は埋めない。
+     */
+    private fun bridge(cell: Double, ratio: DoubleArray, absPace: DoubleArray, extraPace: DoubleArray, events: MutableList<RouteEvent>) {
+        // どちらかが NaN なら NaN（渋滞と混雑の間では、実際の速さではなく、自由流からの遅れの方を使う）
+        fun mean(a: Double, b: Double) = (a + b) / 2
+        val add = ArrayList<RouteEvent>()
+        var last: RouteEvent? = null
+        for (e in events.filter { it.kind == TrafficKind.JAM || it.kind == TrafficKind.SLOW }.sortedBy { it.start }) {
+            val p = last
+            if (p != null && e.start > p.end && e.start - p.end <= BRIDGE_M) {
+                // 前後の渋滞がかかっているセルの間（すべて情報が無いときだけ）
+                val k0 = ((p.end - 1e-6) / cell).toInt() + 1
+                val k1 = (e.start / cell).toInt() - 1
+                if (k0 in 1..k1 && k1 + 1 < ratio.size && (k0..k1).all { ratio[it].isNaN() }) {
+                    for (k in k0..k1) {
+                        ratio[k] = mean(ratio[k0 - 1], ratio[k1 + 1])
+                        absPace[k] = mean(absPace[k0 - 1], absPace[k1 + 1])
+                        extraPace[k] = mean(extraPace[k0 - 1], extraPace[k1 + 1])
+                    }
+                    val kind = if (p.kind == TrafficKind.JAM && e.kind == TrafficKind.JAM) TrafficKind.JAM else TrafficKind.SLOW
+                    add.add(RouteEvent(p.end, e.start, kind, null, null, ratio[k0]))
+                }
+            }
+            if (p == null || e.end > p.end) last = e
+        }
+        events.addAll(add)
     }
 }
