@@ -73,19 +73,22 @@ import kotlin.math.min
  *  - 下部に切替バー（音楽 / 2画面 / ハイウェイ / ≡ メニュー）。v2.17 から高速道路の外でもいつも出す
  *    （右上のボタンの代わりに「アップデートを確認」しか出ない車があった。右上のボタンが出なくても、画面のタッチで操作できるように）。
  *    v2.18 から、2 画面のときはハイウェイモード側の下だけに置き、Spectrum 側は下端まで使う
- *  - 右上のボタン（Android Auto が出す。1 つは必ず要る）は v2.18 から、画面のタップが届いたことのある車では 1 つだけ（アイコン）:
+ *  - 右上のボタン（Android Auto が出す。1 つは必ず要る）は v2.18 から、1 つだけ（アイコン）:
  *    高速道路では「オービス登録」、外では「スペアナの表示」。画面の切替・メニューは下部バーと重複するので出さない（利用者の指示）
  *
  * **画面にさわっても届かない車（v2.31）**: 利用者の報告「画面をタッチしても反応しない不具合が直っていない。下部の 3 つのボタンと
  * 再生ボタンなどの全てが反応しない。ほかのアプリではタップは反応する」。画面のタッチは、テンプレートの「地図の操作」のボタンに
  * Action.PAN を入れたアプリに届く決まりで、v2.28 から入れているが、この車（描画面 710×480）ではタップが 1 回も届かなかった。
- * Android Auto の資料にも「車によっては届かない。必要な操作はボタンで用意すること」とある（決まり・車ごとの記録は core の dual/CarTouch）。
- * そこで、タップが一度も届いていない車では（[hostButtons]。タッチのできない車・ダイヤル操作の車も。設定で固定もできる）:
+ * Android Auto の資料にも「車によっては届かない。必要な操作はボタンで用意すること」とある（決まりは core の dual/CarTouch）。
+ * そのための、もう 1 つのレイアウト（[hostButtons]。タッチのできない車・ダイヤル操作の車でも使える）:
  *  - 操作は、どの車でも押せる Android Auto のボタンで行う。右上に、ほかの 2 つの画面・再生／一時停止・次の曲（隠さない指定つき）。
  *    1 画面のときは、操作した直後だけ右端にも、メニューと、前の曲（音楽）・オービス登録（ハイウェイ）（[StripKind.HOST]・[mapButtons]）。
  *    2 画面では右端には出さない（出ている間は施設の一覧が狭くなり、名前が読めなくなるため）
  *  - 押しても届かない下部バー・再生ボタン・ページ送りは描かず、その分だけ音楽とハイウェイを大きくする（DualGeometry.carHostButtons）
- *  - タップが届いたら（その車で最初の 1 回だけ）、画面のボタンで操作する表示に替えて、車の画面ごとに覚える
+ *
+ * **どちらのレイアウトにするかは、スマホの設定だけで決まる（v2.33。利用者の指示。Prefs.carButtons）**。標準は下部バーの形で、
+ * 車の画面にさわっても、ほかの車につないでも、替わらない。v2.31〜v2.32 は「タップが届いたことがない車では右上のボタンの形」を自動で選び、
+ * 最初に触れたときに下部バーの形へ替えていた（画面の並びと、施設の一覧の大きさが、さわったとたんに変わった）
  *
  * 描画は専用スレッド（表示用の優先度）で、決まった間隔で行う。
  * Spectrum が再生中で見えている間は 30fps（Android Auto の映像と同じ程度）、一時停止中は 15fps、
@@ -116,9 +119,10 @@ import kotlin.math.min
  * 画面の状態（他の画面を重ねた・Android Auto の別のアプリを前に出した）によらず、スマホの画面と同じ内容になる。
  *
  * 右上のボタン（Android Auto が表示。操作しないと約 10 秒で隠れる）のために画面を下げない（[StripKind.HOST] のときは隠れないので、いつも空ける）。
- * 画面いっぱいに描き、ボタンが出ている間だけ、施設の一覧の列をボタンの下へずらす。
+ * 画面いっぱいに描き、ボタンが出ている間だけ、ボタンと重なる段（いちばん上の施設など）の右端を、ボタンの手前までにする（v2.33）。
+ * v2.32 までは施設の一覧の全体をボタンの下へずらしていて、画面の低い車の 2 画面では、さわるたびに約 10 秒、施設の行が 6 割の高さになっていた。
  * ボタンが隠れたことを表示範囲の通知で知らせてこない車もあるので、最後の操作（タップ・ボタン・画面の表示）から
- * 約 10 秒たったら、通知が無くても隠れたとみなして画面いっぱいに戻す（ずらす・戻すときは短くなめらかに動かす）。
+ * 約 10 秒たったら、通知が無くても隠れたとみなして画面いっぱいに戻す（右端は短くなめらかに動かす）。
  */
 class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     Screen(carContext), SurfaceCallback, DualMode.Listener {
@@ -171,7 +175,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
          * （この時間はアプリからは変えられない）。隠れたことを知らせてこない車でも、この時間で一覧を元に戻す
          */
         private const val STRIP_HIDE_MS = 10_000L
-        /** 一覧をボタンの下へずらす・戻す動きの時定数（約 0.2 秒で動き終わる） */
+        /** ボタンのために一覧の右端を空ける・戻す動きの時定数（約 0.2 秒で動き終わる） */
         private const val SHIFT_TAU_MS = 70.0
         /** 画面が出てから、表示範囲の左右の端の知らせが落ち着いたとみなすまで（知らせが来たら、そこから数え直す） */
         private const val AREA_SETTLE_MS = 700L
@@ -181,9 +185,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         private const val TEMPLATE_AREA_MS = 1500L
         /** 左右の端を覚え直す回数の上限（1 回の接続で。覚え直すたびにボタンが出直すため） */
         private const val MAX_REBASE = 2
-        /** 右上のボタン（アイコンだけ）が 1 つのときの幅の見積もり [dp]（画面の端・すき間を含む） */
-        private const val STRIP_ICON_DP = 72f
-        /** 右上にアイコンだけのボタンを並べたときの、1 つの幅（すき間を含む）と、画面の端との間の見積もり [dp]（v2.31） */
+        /** 右上のアイコンだけのボタンの、1 つの幅（すき間を含む）と、画面の端との間の見積もり [dp]（v2.31） */
         private const val STRIP_EACH_DP = 80f
         private const val STRIP_EDGE_DP = 12f
         /** 右端に縦に並ぶボタンの列の幅の見積もり [dp]（表示範囲で知らせてこない車。v2.31） */
@@ -205,11 +207,11 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         /**
          * 右上のボタンの下端の見積もり [dp]（上の余白 12 ＋ ボタン 60 ＋ 一覧との間 8）。
          * 車によっては Android Auto が知らせる表示範囲の上端がボタンの下端より小さく、
-         * その分だけ下げると一覧がボタンに重なる（v2.6 まで）。知らせてくる値とこの見積もりの大きいほうまで下げる
+         * その分だけ空けると一覧がボタンに重なる（v2.6 まで）。知らせてくる値とこの見積もりの大きいほうまで空ける
          */
         private const val STRIP_BOTTOM_DP = 80f
 
-        /** 確認用（開発者向け設定）: 車の画面の大きさ・Android Auto が知らせた表示範囲・一覧を下げた量 */
+        /** 確認用（開発者向け設定）: 車の画面の大きさ・Android Auto が知らせた表示範囲・ボタンのために空けた所 */
         @Volatile
         var areaInfo: String = "まだ車の画面を表示していません"
             private set
@@ -232,6 +234,8 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         displayMode = prefs.displayMode
         // 車の画面は離れて見るので、縦長の並びで施設の行が小さくなる区画では、大きな行の並びにする（v2.28）
         minRowDp = PanelForm.CAR_MIN_ROW_DP
+        // 低い区画では、［︿ この先］の帯を小さなボタンにして、施設の行を大きくする（v2.33）
+        pagerRowDp = PanelForm.CAR_PAGER_ROW_DP
     }
     private val bar = ModeBarRenderer(1f).apply {
         // 右上のボタンが出ない車でも、メニュー（画面の切替・スペアナの表示・設定）を開けるように（v2.17）
@@ -281,9 +285,11 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             return shown
         }
     }
-    /** いま一覧を下へずらしている量・右を空けている幅（描画スレッド専用） */
-    private val shiftDown = Glide()
+    /** 右上のボタンのために空けている幅・右端のボタンの列のために空けている幅（描画スレッド専用） */
+    private val shiftTop = Glide()
     private val shiftSide = Glide()
+    /** 右上のボタンのために空ける高さ [px]（ボタンが隠れて、右端を戻している間も同じ高さのまま。描画スレッド専用） */
+    private var iconBottom = 0f
     /** 次のフレームを画面へ出す予定の時刻 [ns]（System.nanoTime 基準。0 = 予定なし: すぐ描く。描画スレッド専用） */
     private var postAtNs = 0L
     /** 「すぐ描く」の依頼の数（メインスレッドが進める。最初の 1 回も依頼として数える） */
@@ -296,11 +302,11 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     private var frameReadyNs = 0L
     /** 右上のボタンの組み合わせ（v2.18） */
     private enum class StripKind {
-        /** 操作を Android Auto のボタンで行う車（[hostButtons]。v2.31）: ほかの 2 つの画面・再生／一時停止・次の曲（アイコンだけ） */
+        /** 右上にボタンのレイアウト（[hostButtons]。v2.31）: ほかの 2 つの画面・再生／一時停止・次の曲（アイコンだけ） */
         HOST,
-        /** 画面のボタンで操作できる車・高速道路の外: スペアナの表示（アイコンだけ） */
+        /** 下に 3 つのボタンのレイアウト（標準）・高速道路の外: スペアナの表示（アイコンだけ） */
         TOUCH_MUSIC,
-        /** 画面のボタンで操作できる車・高速道路: オービス登録（アイコンだけ） */
+        /** 下に 3 つのボタンのレイアウト（標準）・高速道路: オービス登録（アイコンだけ） */
         TOUCH_HIGHWAY
     }
 
@@ -319,16 +325,10 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         val menuOnTop: Boolean = false
     )
 
-    /**
-     * この車の画面に、画面のタップが届いたことがある（v2.18）。届いたことがあれば、操作は画面の下のバーなどで行う。
-     * v2.28 から車の画面ごとに覚える（[LocalState]。v2.27 までは全部の車で 1 つで、別の車で届いたあとは、届かない車でも
-     * 右上に画面切替が出なかった）。画面の見分けが付くまでは、最後に使った画面と同じとみなす
-     */
-    @Volatile private var touchSeen = local.carTouchSeen(local.carLastScreen)
-    /** 操作ボタンの出し方の設定（[CarButtons] の番号） */
+    /** 車の画面のレイアウトの設定（[CarButtons] の番号。スマホの設定で選ぶ。描画スレッドも読む） */
     @Volatile private var buttonSetting = prefs.carButtons
-    /** 操作を Android Auto が描くボタンで行う（v2.31。画面にさわっても届かない車。描画スレッドも読む） */
-    private val hostButtons: Boolean get() = CarButtons.useHost(buttonSetting, touchSeen)
+    /** 操作を Android Auto が描くボタンで行う（v2.31。画面にさわっても届かない車のレイアウト。v2.33 から設定だけで決まる） */
+    private val hostButtons: Boolean get() = buttonSetting == CarButtons.HOST
     /** 最後に作ったテンプレートの中身 */
     @Volatile private var templateKey: TemplateKey? = null
     /** 右端のボタンを受け付けない車（メニューは右上に入れる） */
@@ -349,8 +349,11 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     // ---- 画面のタッチの受け取り方（v2.28。メインスレッド専用。probe は描画スレッドも読むので visible の鍵を取ってから）
     /** いまの車の画面の見分け（表示範囲が落ち着くまで null） */
     @Volatile private var screenKey: String? = null
-    /** この車はタッチできる: この接続の間に画面のタップが届いた、または前に届いたことのある画面だった（画面の大きさが変わっても同じ車） */
-    private var tapped = false
+    /**
+     * この車はタッチできる: この接続の間に画面のタップが届いた、または前に届いたことのある画面だった（画面の大きさが変わっても同じ車）。
+     * Action.PAN を確かめずに入れるかを決めるのに使う（画面のレイアウトは、タップが届いても替えない。v2.33）
+     */
+    @Volatile private var tapped = false
     /** Action.PAN を入れるかの判断（描画面の大きさごと） */
     private val probes = HashMap<String, PanProbe>()
     @Volatile private var probe = PanProbe(1f)
@@ -410,7 +413,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     private var panelSurfaceH = 0
     /** ハイウェイモードの画面の中で、ボタンなどのために空ける所（描画スレッドが決め、記録するときに部品へ渡す） */
     private class PanelSpace(
-        /** 右上のボタンが出ている間だけ: 空ける幅・一覧を下げる量 */
+        /** 右上のボタンが出ている間だけ: 空ける幅・高さ */
         val topW: Float, val topH: Float,
         /** 右端のボタンが出ている間だけ: 空ける幅 */
         val sideW: Float,
@@ -544,7 +547,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
 
     /** 最後に読んだ設定の版（スマホの設定画面で変えたら読み直す） */
     private var settingsVersion = AppSettings.version
-    /** 右上のボタンが出たときに一覧を下げる量に足す分 [dp]（設定。0 / 16 / 32） */
+    /** 右上のボタンのために空ける広さに足す分 [dp]（設定。0 / 16 / 32） */
     @Volatile private var stripExtraDp = prefs.stripExtra * 16f
 
     /** 表示の設定を読み直す（メインスレッド） */
@@ -559,16 +562,18 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         frameMs = if (prefs.carFps60) FRAME_MS_60 else FRAME_MS
         panelInvalid = true
         if (buttonSetting != prefs.carButtons) {
-            // 操作ボタンの出し方を変えた
+            // レイアウトを変えた（スマホの設定）。画面の下のボタンにするときは、タッチを受け取る指定（PAN）が要る:
+            // 右上のボタンのレイアウトの決め方（[startProbe]）で入れていなかったら、決め直す
             buttonSetting = prefs.carButtons
+            val again = !hostButtons && synchronized(visible) { (probe.state == PanProbe.State.OFF && !probe.buttonFound).also { if (it) probe.reset() } }
             refreshTemplate()
+            if (again && surface != null) startSettling()
             requestFrame()
         }
         if (panSetting != prefs.carPan) {
-            // タッチの受け取り方を変えた（開発者向け設定）: 確かめ直す（タップが届くまでは、Android Auto のボタンで操作する）
+            // タッチの受け取り方を変えた（開発者向け設定）: 確かめ直す
             panSetting = prefs.carPan
             tapped = false
-            touchSeen = false
             synchronized(visible) { for (p in probes.values) p.reset() }
             refreshTemplate()
             if (surface != null) startSettling()
@@ -678,13 +683,13 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         mapButtons(b, key)
         val strip = ActionStrip.Builder()
         when (key.kind) {
-            // 画面のボタンで操作できる車（v2.18）: 1 つだけ・アイコンだけ（画面を隠さないように）。
+            // 下に 3 つのボタンのレイアウト（標準）: 1 つだけ・アイコンだけ（v2.18。画面を隠さないように）。
             // NavigationTemplate は右上のボタンが 1 つは要るので、その画面で役に立つものを置く
             StripKind.TOUCH_HIGHWAY -> strip.addAction(iconAction(R.drawable.ic_car_camera, "オービス登録") { registerCamera() })
             StripKind.TOUCH_MUSIC -> strip.addAction(iconAction(R.drawable.ic_car_spectrum, "スペアナの表示") {
                 screenManager.push(CarSpectrumScreen(carContext))
             })
-            // 画面にさわっても届かない車（v2.31）: よく使うものを、隠れないボタンで。並びは下部バーと同じ 音楽 → 2画面 → ハイウェイ
+            // 画面にさわっても届かない車のレイアウト（v2.31）: よく使うものを、隠れないボタンで。並びは下部バーと同じ 音楽 → 2画面 → ハイウェイ
             StripKind.HOST -> {
                 for (to in CarButtons.targets(DualMode.layout)) {
                     strip.addAction(iconAction(layoutIcon(to), to.label, keep = true) { DualMode.select(to) })
@@ -780,17 +785,12 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         }
     }
 
-    /**
-     * 画面のタップが届いた（v2.18）: この車は画面のボタンで操作できる。右上のボタンを 1 つだけにする
-     * （初めて届いたときだけテンプレートを作り直す。この車の画面の、次の接続からは最初から 1 つ）
-     */
+    /** 画面のタップが届いた: この車の画面はタッチできると覚える（次の接続から、Action.PAN を確かめずに入れる） */
     private fun noteTouch() {
-        if (tapped && touchSeen) return
+        if (tapped) return
         tapped = true
-        touchSeen = true
         // 画面の見分けがまだ付いていなければ、付いたとき（settleScreen）に覚える
         screenKey?.let { local.noteCarTouch(it) }
-        refreshTemplate()
     }
 
     // ---- 車の画面の見分けと、Action.PAN を入れるかの判断（v2.28。メインスレッド）
@@ -804,7 +804,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     /** 左右の端が変わりそうなので、待ち直す */
     private fun settleAgain() = startSettling(AREA_SETTLE_MS)
 
-    /** 画面が出て、左右の端の知らせが落ち着いた: どの車の画面かを決め、右上のボタンとタッチの受け取り方を決める */
+    /** 画面が出て、左右の端の知らせが落ち着いた: どの車の画面かを決め、タッチの受け取り方（Action.PAN）を決める */
     private val settleScreen = Runnable {
         if (surface == null) return@Runnable
         // 右端に自分のボタンを入れている（v2.31）: その列の分だけ狭くなっているので、入れる前の端で見分ける
@@ -827,8 +827,6 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         }
         screenKey = key
         if (tapped) local.noteCarTouch(key) else tapped = local.carTouchSeen(key)
-        touchSeen = tapped
-        local.carLastScreen = key
         startProbe(key)
         refreshTemplate()
         watchPan()
@@ -969,8 +967,6 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         tapFilter = TapFilter(density)
         areaL = -1
         areaR = -1
-        // どの車の画面かがはっきりするまで（settleScreen）は、大きさから見当を付ける（違う形の画面が一瞬出ないように。v2.31）
-        if (!tapped) touchSeen = local.guessCarTouch(CarScreenKey.size(width, height, dpi))
         startSettling()
         // 大きさの違う画面になった（ほかのアプリと並べて表示したなど）: タッチできる車なら、待たずに受け取れるようにする
         if (tapped) startProbe(null)
@@ -1078,15 +1074,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         // 押したときの処理で例外が出ると、アプリごと落とされる（CarTemplates の決まり 5）
         try {
             lastTap = "${x.toInt()},${y.toInt()}"
-            val host = hostButtons
             noteTouch()
-            if (host && !hostButtons) {
-                // この車で初めてタップが届いた: 画面のボタンで操作する表示に替えるだけにする（押した所にボタンは無かった。v2.31）
-                lastTap += " → 画面のボタンに切り替え"
-                panelInvalid = true
-                requestFrame()
-                return
-            }
             handleClick(x, y, again)
         } catch (e: Exception) {
             Log.w(TAG, "click failed: ${e.message}")
@@ -1268,7 +1256,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         // 上下は画面いっぱいに描く。左右は Android Auto の表示範囲（横に並ぶカードなど、いつも出ているもの）に合わせる
         var spanL = 0f
         var spanR = w
-        // 操作を Android Auto のボタンで行う車（v2.31）。この 1 フレームの間は同じ値で描く
+        // 操作を Android Auto のボタンで行うレイアウト（v2.31）。この 1 フレームの間は同じ値で描く
         val host = hostButtons
         val side = host && templateKey?.side == true
         // 右端のボタンの列の分だけ知らせが狭くなっている間（外した直後も）は、入れる前の左右の端で描く
@@ -1307,7 +1295,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 ticker = DualMode.highwayActive
             )
         } else {
-            // 下部の切替バーは、v2.17 から車の画面ではいつも出す（右上のボタンが出ない車でも、メニュー・画面の切替ができるように）
+            // 標準のレイアウト: 下部の切替バーをいつも出す（v2.17 から。右上のボタンが出ない車でも、メニュー・画面の切替ができるように）
             DualGeometry.car(
                 w, h,
                 left = spanL,
@@ -1321,37 +1309,21 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
         // 2 画面のスペアナを、音楽だけの画面と同じ本数・段数で描く（v2.26）
         val freeH = f.stripOver(f.soloMusic)
         music.setSoloSize(f.soloMusic.w.toInt(), f.soloMusic.h.toInt(), if (freeH > 0f) f.soloMusic.r - f.strip!!.l else 0f, freeH)
-        // 右上のボタン（Android Auto が描く）が出ている間だけ、その部分を空ける（ハイウェイ側の右上）。
+        // 右上のボタン（Android Auto が描く）が出ている間だけ、その場所を空ける（ハイウェイ側の右上の角）。
         // ボタンは操作すると出て、約 10 秒操作が無いと隠れる。隠れても表示範囲を元に戻さない車があるので、
         // 最後の操作から STRIP_HIDE_MS たったら、知らせが無くても隠れたとみなす。
         //  - ボタンが隠れた（操作が無い・上端が 0 に戻った） → 画面いっぱい
-        //  - 表示範囲の上端が下がっている = ボタン表示中 → 一覧の列をボタンの下へずらす
-        //  - ボタンの位置を知らせてこない車 → ボタンが出ている間だけ、一番上の段の右側を空ける（下へはずらさない）
-        //  - いつも出ているボタンで操作する車（v2.31） → いつもボタンの下から並べるので、ここでは何もしない
+        //  - ボタン表示中（表示範囲の上端が下がっている・位置を知らせてこない車では操作してから STRIP_HIDE_MS の間）
+        //    → ボタンの高さに重なる段の右端を、ボタンの手前までにする（v2.33。行の高さは変えない。PanelRenderer）
+        //  - 右上にボタンのレイアウト（v2.31） → いつもボタンの下から並べるので、ここでは何もしない
         val now = SystemClock.uptimeMillis()
         val stripUp = now - stripShownAt < STRIP_HIDE_MS
-        val reserveW: Float
-        val targetH: Float
-        when {
-            host || !stripUp -> {
-                reserveW = 0f
-                targetH = 0f
-            }
-            v.top > 0 -> {
-                // ボタンの下端まで下げる: 知らせてきた表示範囲の上端・安定した範囲の上端・ボタンの大きさの見積もりの最大
-                reserveW = stripWidthEstimate(StripKind.TOUCH_MUSIC)
-                targetH = max(reportedTop, stripBottomEstimate())
-            }
-            hostReportsStrip -> {
-                reserveW = 0f
-                targetH = 0f
-            }
-            else -> {
-                reserveW = stripWidthEstimate(StripKind.TOUCH_MUSIC)
-                targetH = 0f
-            }
-        }
-        val shiftH = shiftDown.to(targetH, now)
+        val iconUp = !host && stripUp && (v.top > 0 || !hostReportsStrip)
+        // 下端は、知らせてきた表示範囲の上端・安定した範囲の上端・ボタンの大きさの見積もりの最大
+        if (iconUp) iconBottom = max(reportedTop, stripBottomEstimate())
+        val targetTop = if (iconUp) stripWidthEstimate(StripKind.TOUCH_MUSIC) else 0f
+        val topW = shiftTop.to(targetTop, now)
+        val topH = if (topW > 0f) iconBottom else 0f
         // 右端のボタン（v2.31。操作した直後だけ）が出ている間は、一覧の右側を、その列の分だけ空ける
         val targetSide = when {
             !side || !stripUp || f.highway == null -> 0f
@@ -1361,7 +1333,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             else -> SIDE_DP * density
         }
         val sideW = shiftSide.to(targetSide, now)
-        val shifting = shiftH != targetH || sideW != targetSide
+        val shifting = topW != targetTop || sideW != targetSide
         if (now - areaInfoAt > 1000L) {
             updateStats(now)
             areaInfoAt = now
@@ -1371,18 +1343,18 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
                 "安定した範囲 ${if (sCopy.isEmpty) "（知らせなし）" else "${sCopy.left},${sCopy.top},${sCopy.right},${sCopy.bottom}"}\n" +
                 buttonReport(host) + "\n" +
                 (if (host) "右上のボタンのために空ける高さ ${f.strip?.b?.toInt() ?: 0}px（見積もり ${stripBottomEstimate().toInt()}px）・右端 ${targetSide.toInt()}px"
-                else "ボタン ${if (stripUp) "表示中" else "隠れている"}・一覧を下げる量 ${targetH.toInt()}px（見積もり ${stripBottomEstimate().toInt()}px）") + "\n" +
+                else "右上のボタン ${if (iconUp) "表示中・空けた所 幅 ${targetTop.toInt()}×高さ ${iconBottom.toInt()}px（高さの見積もり ${stripBottomEstimate().toInt()}px）" else "隠れている"}") + "\n" +
                 CarTheme.report(carContext) + "\n" +
                 touchReport() + "\n" +
                 statText
         }
-        // ボタンなどのための空き・一覧を下げる量が変わったら、ハイウェイモードの画面をその場で描き直す
+        // ボタンなどのための空きが変わったら、ハイウェイモードの画面をその場で描き直す
         val hw = f.highway
         val fixedTop = if (hw != null) f.stripOver(hw) else 0f
         // 曲名の段が、ハイウェイモードの画面の中（左の欄の下）にあるとき
         val infoH = f.info?.let { if (hw != null && it.t < hw.b) hw.b - it.t else 0f } ?: 0f
-        if (!panelSpace.same(reserveW, shiftH, sideW, fixedTop, infoH, f.form, !host)) {
-            panelSpace = PanelSpace(reserveW, shiftH, sideW, fixedTop, infoH, f.form, !host)
+        if (!panelSpace.same(topW, topH, sideW, fixedTop, infoH, f.form, !host)) {
+            panelSpace = PanelSpace(topW, topH, sideW, fixedTop, infoH, f.form, !host)
             panelInvalid = true
         }
         bar.splitHint = if (DualMode.highwayActive && autoSwitch) "高速道路を出ると自動で音楽に戻ります" else null
@@ -1444,7 +1416,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             StripKind.TOUCH_MUSIC -> "スペアナの表示"
             null -> "まだ作っていない"
         }
-        return "操作のボタン ${if (host) "Android Auto（画面の右上）" else "アプリ（画面の下）"}・設定 ${CarButtons.LABELS[buttonSetting]}\n" +
+        return "レイアウト（スマホの設定） ${CarButtons.LABELS[if (host) CarButtons.HOST else CarButtons.BOTTOM]}\n" +
             "右上のボタン $names\n" +
             "Android Auto のボタンが押された回数 ${pressCount}${if (lastPress.isEmpty()) "" else "（最後 $lastPress）"}"
     }
@@ -1467,7 +1439,7 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
             Configuration.TOUCHSCREEN_NOTOUCH -> "なし"
             else -> "不明（$t）"
         }
-        return "画面の見分け ${screenKey ?: "（確認中）"}・タップ ${if (touchSeen) "届いたことがある" else "まだ届いていない"}\n" +
+        return "画面の見分け ${screenKey ?: "（確認中）"}・タップ ${if (tapped) "届いたことがある" else "まだ届いていない"}\n" +
             "タッチを受け取る指定（PAN） ${probe.state.label}・Android Auto が知らせたタッチ画面 $input\n" +
             "届いた操作: タップ ${tapCount} 回・拡大（ダブルタップを含む） ${zoomCount} 回・ドラッグ ${dragCount} 回\n" +
             "触れたのに届かなかったとみられる回数 ${silentTouches}（右上のボタンが出直した回数。ダイヤル操作も数える）\n" +
@@ -1495,9 +1467,9 @@ class DualCarScreen(carContext: CarContext, private val onReady: () -> Unit) :
     /** 右上のボタンの下端の見積もり [px]（設定で足す分を含む） */
     private fun stripBottomEstimate(): Float = (STRIP_BOTTOM_DP + stripExtraDp) * density
 
-    /** 右上のボタンのおおよその幅 [px]（画面の端から。画面のボタンで操作できる車は 1 つ、ほかは 4 つ。v2.31） */
+    /** 右上のボタンのおおよその幅 [px]（画面の端から。標準のレイアウトは 1 つ（設定で足す分を含む）、右上にボタンのレイアウトは 4 つ） */
     private fun stripWidthEstimate(kind: StripKind): Float =
-        density * if (kind == StripKind.HOST) 4 * STRIP_EACH_DP + STRIP_EDGE_DP else STRIP_ICON_DP
+        density * (STRIP_EDGE_DP + if (kind == StripKind.HOST) 4 * STRIP_EACH_DP else STRIP_EACH_DP + stripExtraDp)
 
     /**
      * ハイウェイモードの画面。記録した描画（表）を再生する（Android 10 以降）。

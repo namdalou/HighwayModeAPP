@@ -26,6 +26,8 @@ import kotlin.math.roundToInt
  * 右下に走行中の区間の制限速度と車速を出す（方位・GPS などの細かい状態は出さない）。
  * 一覧の上の［︿ この先］で、さらに先の施設・渋滞を順に見られる。先を見ている間は、
  * 上の［現在地へ］で現在地に、下の［﹀ 手前へ］で 1 ページ手前に戻る（操作しなければ 20 秒で現在地に戻る）。
+ * 高さの足りない車の画面では、現在地のページの［︿ この先］を、左の帯の上の小さなボタン［︿ 先へ］にして、
+ * その分だけ施設の行を大きくする（v2.33。[pagerRowDp]）。
  */
 class PanelRenderer(var density: Float) {
 
@@ -45,21 +47,24 @@ class PanelRenderer(var density: Float) {
      */
     var minRowDp: Float = PanelForm.PHONE_MIN_ROW_DP
     /**
-     * 右上に Android Auto のボタンが出ている間、いちばん上の段の右側に空けておく幅 [px]（0 = 空けない）。
-     * 縦長の表示では見出しの右側に使う。
+     * 横長の並びで、ページ送りの帯［︿ この先］をいつも出しておく、施設 1 行の高さの下限 [dp]。1 行がこれより低くなる区画では、
+     * 現在地のページの帯をやめて［︿］だけの小さなボタンにし、その分だけ行を高くする（v2.33。0 = いつも帯を出す。
+     * 車の画面は [PanelForm.CAR_PAGER_ROW_DP]）
+     */
+    var pagerRowDp: Float = 0f
+    /**
+     * 右上に Android Auto のボタンが出ている間だけ、そのために空ける所 [px]（区画の右上の角から。幅・高さ。0 = 空けない）。
+     * 横長の並びでは、ボタンの高さに重なる段（ページ送りの帯・注意の帯・いちばん上の施設）だけ、右端をボタンの手前までにする
+     * （段の高さ・文字の大きさの決め方は変えない）。縦長の並びでは、見出しの右側に幅だけを使う。
+     * ボタンが出る・隠れるときは、車の画面が幅を少しずつ変えて、右端をなめらかに動かす
      */
     var headerRightReserve: Float = 0f
-
-    /**
-     * 右上のボタンの下端（区画の上端から）[px]。横長の表示では、その下から一覧を並べる（0 = ずらさない）。
-     * ボタンが出る・隠れるときは、車の画面がこの値を少しずつ変えて一覧をなめらかに動かす
-     */
     var topRightReserveH: Float = 0f
 
     // ---- 画面にさわっても届かない車（v2.31。操作は Android Auto が描く右上のボタンだけ。DualCarScreen・DualGeometry.carHostButtons）
     /** 並べ方（null なら、区画の大きさから決める） */
     var form: PanelForm? = null
-    /** ページ送りのボタン（［︿ この先］など）を描く。false なら、その分だけ一覧の行を高くする */
+    /** ページ送りのボタン（［︿ この先］・小さな［︿ 先へ］など）を描く。false なら、その分だけ一覧の行を高くする */
     var pageButtons: Boolean = true
     /** 右上にいつも出ているボタンの下端（区画の上端から）[px]。横に長い並びの左の欄だけは、上端から使う */
     var fixedTop: Float = 0f
@@ -212,8 +217,9 @@ class PanelRenderer(var density: Float) {
         }
     }
 
-    /** いま描いている区画の上端（右上のボタンの位置を区画の中の位置にするため） */
+    /** いま描いている区画の上端・右端（右上のボタンの位置を区画の中の位置にするため） */
     private var panelTop = 0f
+    private var panelRight = 0f
 
     /** いま描いている画面の時刻（到着予定を残り時間で出すとき用） */
     private var drawNowMs = 0L
@@ -228,6 +234,7 @@ class PanelRenderer(var density: Float) {
             c.drawRect(l0, t0, r0, b0, bgFill)
         }
         panelTop = t0
+        panelRight = r0
         val w0 = r0 - l0
         val mode = form ?: PanelForm.choose(w0, b0 - t0, density, minRowDp, showButtons)
         // 右上のボタンがいつも出ている車（v2.31）: 横に長い並びの左の欄は、ボタンと重ならないので上端から使う。ほかの並びは、全部をボタンの下に
@@ -240,8 +247,8 @@ class PanelRenderer(var density: Float) {
         val bottom = b0 - pad
         if (right - left < dp(100f) || bottom - top < dp(90f)) return
 
-        // 先のページを見たまま操作が無ければ、現在地のページへ戻す。高速道路を出たら戻す
-        if (page > 0 && (!onHighway(s) || System.currentTimeMillis() - pageTouchedMs > PAGE_AUTO_RETURN_MS)) page = 0
+        // 先のページを見たまま操作が無ければ、現在地のページへ戻す。高速道路を出たとき・ページ送りの無い画面に替えたときも戻す
+        if (page > 0 && (!pageButtons || !onHighway(s) || System.currentTimeMillis() - pageTouchedMs > PAGE_AUTO_RETURN_MS)) page = 0
 
         when (mode) {
             PanelForm.WIDE -> {
@@ -427,12 +434,13 @@ class PanelRenderer(var density: Float) {
 
     /** 注意の帯（オービス・ETC カード・給油・通行止め・データの状態）を上から並べる。@return 次の段の上端 */
     private fun drawBanners(
-        c: Canvas, s: HighwaySnapshot, l: Float, t0: Float, r: Float, areaH: Float, landscape: Boolean, withData: Boolean
+        c: Canvas, s: HighwaySnapshot, l: Float, t0: Float, rFull: Float, areaH: Float, landscape: Boolean, withData: Boolean
     ): Float {
         var t = t0
         val bannerH = if (landscape) (areaH * 0.085f).coerceIn(dp(24f), dp(38f)) else dp(30f)
         for (bn in banners(s, withDataMessage = withData).take(2)) {
             val bh = if (bn.soft) bannerH * 0.8f else bannerH
+            val r = if (landscape) rightEnd(l, t, rFull) else rFull
             rect.set(l, t, r, t + bh)
             if (bn.soft) {
                 // データの状態（GPS・通信など）は控えめに: 薄い地に黄色の文字
@@ -459,42 +467,42 @@ class PanelRenderer(var density: Float) {
         return t
     }
 
+    /**
+     * 高さ [t] から始まる段の右端（横長の並び）。右上のボタン（Android Auto が描く。操作した直後だけ出る）と重なる段だけ、ボタンの手前まで。
+     *
+     * v2.32 までは、ボタンが出ている間は一覧の全体をボタンの下へずらしていた。800×480 の車の 2 画面では、画面にさわるたびに
+     * 施設の 1 行が 77 画素から 46 画素になり、約 10 秒間とても小さかった（利用者の報告「ハイウェイ側の表示が小さくなっている」）
+     */
+    private fun rightEnd(l: Float, t: Float, r: Float): Float {
+        // 少しだけ掛かる段は、重ならないとみなす（高さの見積もりは、ボタンの下のすき間を含む）
+        if (headerRightReserve <= 0f || t >= panelTop + topRightReserveH - dp(6f)) return r
+        return min(r, panelRight - headerRightReserve).coerceAtLeast(l + (r - l) * 0.38f)
+    }
+
     private fun drawMainArea(c: Canvas, s: HighwaySnapshot?, l: Float, t0: Float, rFull: Float, b: Float, mode: PanelForm) {
         val landscape = mode != PanelForm.PORTRAIT
         // 右端に出ている間だけのボタン（v2.31）の分だけ、右を空ける
         val r = rFull - rightReserve.coerceIn(0f, (rFull - l) * 0.4f)
-        // 下の段の高さ（横長: 自車・路線・出典・制限速度・車速。横に長い画面は速度を左の欄に出すので低く）
-        val bottomH = when (mode) {
-            PanelForm.MEDIUM -> ((b - t0) * 0.13f).coerceIn(dp(30f), dp(50f))
-            PanelForm.WIDE -> ((b - t0) * 0.10f).coerceIn(dp(24f), dp(40f))
-            PanelForm.PORTRAIT -> 0f
-        }
-        // 右上のボタン（Android Auto。操作した直後だけ出る）が出ている間は、一覧の列をボタンの下へずらす
-        // （ずらさないと［︿ この先］［現在地へ］がボタンに隠れる。ボタンが隠れたら画面いっぱいに戻る。
-        // ずらす量は車の画面がなめらかに変えるので、ここでは渡された量だけずらす）。
-        // ボタンの高さが分からない（位置を知らせてこない車）ときは、一番上の段の右側だけを空ける
-        val shiftH = if (landscape) topRightReserveH.coerceAtLeast(0f) else 0f
-        val shiftDown = shiftH > 0f
-        val pageBarRightReserve = if (landscape && !shiftDown && headerRightReserve > 0f) headerRightReserve.coerceIn(0f, (r - l) * 0.62f) else 0f
-        val top0 = if (shiftDown) max(t0, panelTop + shiftH + dp(4f)) else t0
+        // 下の段の高さ（横長: 自車・路線・出典・制限速度・車速）
+        val bottomH = PanelForm.bottomRow(b - t0, density, mode)
         if (s == null || !onHighway(s)) {
-            drawStatusMessage(c, s, l, top0, r, b - bottomH)
+            drawStatusMessage(c, s, l, t0, r, b - bottomH)
             if (landscape) drawBottomRow(c, s, 0, l, b - bottomH, r, b, l + dp(17f), l + dp(40f), mode)
             return
         }
-        var t = top0
+        var t = t0
         // 縦長: 注意の帯は一番上（従来どおり）
         if (mode == PanelForm.PORTRAIT) t = drawBanners(c, s, l, t, r, b - t0, landscape = false, withData = false)
 
-        // ---- ページ送りの帯（ここに右上のボタンが重なる）・一覧の範囲
+        // ---- ページ送りの帯・一覧の範囲
         val list = itemsFor(s)
-        val pageBarH = when {
-            !pageButtons -> 0f
-            landscape -> ((b - t0) * 0.10f).coerceIn(dp(30f), dp(46f))
-            else -> dp(PanelForm.PORTRAIT_PAGE_BAR_DP)
-        }
+        // 帯を出すと行が小さくなる区画（車の低い画面。v2.33）: 現在地のページでは、帯の代わりに［︿］だけの小さなボタン。
+        // 先のページでは、［現在地へ］の入る帯を今までどおり出す（一覧の表示は行の高さが決まっているので、いつも帯）
+        val lowPanel = pageButtons && landscape && displayMode != 1 && PanelForm.smallPager(b - t0, density, pagerRowDp)
+        val pageBar = pageButtons && !(lowPanel && min(page, (list.size - 1) / 3) <= 0)
+        val pageBarH = if (landscape) PanelForm.pageBar(b - t0, density) else dp(PanelForm.PORTRAIT_PAGE_BAR_DP)
         val pbTop = t
-        if (pageButtons) t += pageBarH + (if (landscape) dp(5f) else dp(PanelForm.PORTRAIT_PAGE_GAP_DP))
+        if (pageBar) t += pageBarH + dp(if (landscape) PanelForm.PAGE_GAP_DP else PanelForm.PORTRAIT_PAGE_GAP_DP)
         // 2 画面の右側: 注意の帯はページ送りの下に（横に長い画面は左の欄に出す）
         if (mode == PanelForm.MEDIUM) t = drawBanners(c, s, l, t, r, b - t0, landscape = true, withData = true)
         val markerH = if (landscape) bottomH else dp(PanelForm.PORTRAIT_MARKER_DP)
@@ -502,13 +510,16 @@ class PanelRenderer(var density: Float) {
         val rowLeft = l + (if (landscape) dp(40f) else dp(38f))
         // 行の数は、右を空けていないときの幅で決める（ボタンが出るたびに行の数が変わらないように）
         val rowW = rFull - rowLeft
-        // ページ送りの無い画面（v2.31）: 一覧より先に渋滞・通行止めなどがあるときだけ、1 行で知らせる
+        // ページ送りの帯の無い画面（v2.31・v2.33）: 一覧より先に渋滞・通行止めなどがあるときだけ、1 行で知らせる
         // （横に長い画面は左の欄に出す）
-        if (!pageButtons && mode != PanelForm.WIDE && beyondTrouble(list, rowsFor(rowsBottom - t, landscape, rowW).first) != null) {
+        if (!pageBar && mode != PanelForm.WIDE && beyondTrouble(list, rowsFor(rowsBottom - t, landscape, rowW).first) != null) {
             val h = ((b - t0) * 0.07f).coerceIn(dp(20f), dp(32f))
             val step = h + dp(4f)
             // 1 行出すと行の数が減ることがあるので、出したあとの行の数で見直す
-            beyondTrouble(list, rowsFor(rowsBottom - t - step, landscape, rowW).first)?.let { drawBeyond(c, it, l, t, r, t + h) }
+            beyondTrouble(list, rowsFor(rowsBottom - t - step, landscape, rowW).first)?.let {
+                drawBeyond(c, it, l, t, rightEnd(l, t, r), t + h)
+                if (pageButtons) hits.add(Hit(RectF(l, t, r, t + step), null, BUTTON_PAGE_NEXT))
+            }
             t += step
         }
         val listTop = t
@@ -520,7 +531,10 @@ class PanelRenderer(var density: Float) {
         if (pg != page) page = pg
         val from = min(pg * n, list.size)
         val shown = list.subList(from, min(from + n, list.size))
-        if (pageButtons) drawPageBar(c, s, list, pg, pages, from + shown.size, l, pbTop, r - pageBarRightReserve, pbTop + pageBarH)
+        if (pageBar) {
+            val pbR = if (landscape) rightEnd(l, pbTop, r) else r
+            drawPageBar(c, s, list, pg, pages, from + shown.size, l, pbTop, pbR, pbTop + pageBarH, short = pbR < r)
+        }
 
         // ---- 道路の帯（下=現在地。先のページでは下端を点線にする）
         val stripX = l + (if (landscape) dp(17f) else dp(16f))
@@ -554,6 +568,11 @@ class PanelRenderer(var density: Float) {
             stroke.strokeWidth = dp(2f)
             c.drawLine(stripX, cy, rowLeft, cy, stroke)
         }
+        if (lowPanel && pg + 1 < pages) {
+            if (!pageBar) drawNextButton(c, stripX, listTop)
+            // 押せる範囲は広く: 道路の帯の列の、いちばん上の行の高さまで。先のページでも同じ所で続けて送れる
+            hits.add(Hit(RectF(l - dp(8f), pbTop, rowLeft + dp(8f), listTop + rowH), null, BUTTON_PAGE_NEXT))
+        }
 
         // ---- 行
         val style = when {
@@ -563,7 +582,7 @@ class PanelRenderer(var density: Float) {
         }
         for (i in shown.indices) {
             val rb = rowsBottom - i * rowH
-            drawRow(c, shown[i], rowLeft, rb - rowH, r, rb, style)
+            drawRow(c, shown[i], rowLeft, rb - rowH, r, rb, style, landscape)
         }
         if (shown.isEmpty()) {
             textNormal.textSize = if (landscape) dp(20f) else dp(16f)
@@ -1034,10 +1053,11 @@ class PanelRenderer(var density: Float) {
     /**
      * 一覧の上の帯: ［︿ この先 … 先の渋滞または次の施設 … 1/4］。
      * 先のページを見ているときは、その右に［現在地へ］（1 ページずつ戻る［﹀ 手前へ］は一覧の下）。
+     * @param short 右上のボタンを避けて短くしている（この先の情報は、小さくしすぎずに末尾を省く。v2.33）
      */
     private fun drawPageBar(
         c: Canvas, s: HighwaySnapshot, list: List<FacilityView>, pg: Int, pages: Int, shownEnd: Int,
-        l: Float, t: Float, r: Float, b: Float
+        l: Float, t: Float, r: Float, b: Float, short: Boolean
     ) {
         val h = b - t
         val hasNext = pg + 1 < pages
@@ -1084,9 +1104,22 @@ class PanelRenderer(var density: Float) {
         val maxW = r1 - h * 0.6f - pw - x
         if (maxW > h) {
             textNormal.color = color
-            textNormal.textSize = fitSize(textNormal, summary, maxW, h * 0.40f)
+            textNormal.textSize = fitSize(textNormal, summary, maxW, h * 0.40f, minScale = if (short) 0.85f else 0.5f)
             drawTextCentered(c, ellipsize(textNormal, summary, maxW), x, (t + b) / 2, textNormal, Paint.Align.LEFT)
         }
+    }
+
+    /** ［︿］だけの小さなページ送りのボタン（v2.33。道路の帯のいちばん上。「この先の道路へ」） */
+    private fun drawNextButton(c: Canvas, cx: Float, t: Float) {
+        val w = dp(34f)
+        val h = dp(44f)
+        rect.set(cx - w / 2, t + dp(1f), cx + w / 2, t + dp(1f) + h)
+        val cy = rect.top
+        drawButtonBg(c, rect, enabled = true)
+        drawChevron(c, cx, cy + h * 0.34f, dp(8f), up = true, color = cBtnText)
+        text.color = cBtnText
+        text.textSize = dp(12.5f)
+        drawTextCentered(c, "先へ", cx, cy + h * 0.74f, text, Paint.Align.CENTER)
     }
 
     /** 表示中の範囲より先の、いちばん気にすべきこと（渋滞・事故・通行止め。無ければ次の施設） */
@@ -1166,7 +1199,8 @@ class PanelRenderer(var density: Float) {
         c.drawCircle(cx - r * 0.2f, cy, r * 0.28f, fill)
     }
 
-    private fun drawRow(c: Canvas, f: FacilityView, l: Float, t: Float, r: Float, b: Float, style: RowStyle) {
+    /** @param avoid 右上のボタンが出ている間、ボタンの高さに重なる所の右端を、ボタンの手前までにする（横長の並び。v2.33） */
+    private fun drawRow(c: Canvas, f: FacilityView, l: Float, t: Float, rFull: Float, b: Float, style: RowStyle, avoid: Boolean) {
         val h = b - t
         // 名称の段と到着予定の段の割合・文字の大きさ
         val nameTopK: Float
@@ -1190,6 +1224,8 @@ class PanelRenderer(var density: Float) {
         val nameTop = t + h * nameTopK
         val nameBottom = t + h * nameBottomK
         val nameH = nameBottom - nameTop
+        // 名前の段の右端（到着予定の段は下にあるので、別に決める）
+        val r = if (avoid) rightEnd(l, t, rFull) else rFull
         val isCam = f.type == FacilityType.CAMERA
         // この方向には出口が無い IC（ハーフ IC）は控えめに
         val dim = f.noExit && !isCam
@@ -1233,8 +1269,21 @@ class PanelRenderer(var density: Float) {
         val approx = f.positionErrorM != null
         val around = f.aroundHere
         val (num, unit) = if (around) "付近" to "" else Formats.distanceParts(if (approx) Formats.round100(f.distanceM) else f.distanceM)
-        val numSize = nameH * (if (around) 0.5f else numK)
-        val unitSize = nameH * 0.40f
+        val nm = if (isCam) (f.name + if (f.userDefined) "（登録）" else "") else f.name.ifEmpty { f.displayName }
+        var numSize = nameH * (if (around) 0.5f else numK)
+        var unitSize = nameH * 0.40f
+        if (r < rFull) {
+            // ボタンを避けて短くした段で、名前が半分より小さくなるとき: 距離の文字を控えめにして、名前に場所をゆずる
+            text.textSize = nameH * nameFontK
+            val need = text.measureText(nm) * 0.5f
+            text.textSize = numSize
+            val dist = text.measureText(num)
+            text.textSize = unitSize
+            if (r - bx - bw - nameH * 0.38f - dp(14f) - dist - text.measureText(unit) < need) {
+                numSize *= 0.75f
+                unitSize *= 0.8f
+            }
+        }
         text.color = if (dim) cTextDim else cText
         text.textSize = unitSize
         val uw = text.measureText(unit)
@@ -1256,10 +1305,9 @@ class PanelRenderer(var density: Float) {
         // 名称
         val nameX = bx + bw + nameH * 0.18f
         val nameMax = dx - uw - nw - aboutW - dp(12f) - nameX
-        val nm = if (isCam) (f.name + if (f.userDefined) "（登録）" else "") else f.name.ifEmpty { f.displayName }
         // 長い名前（道の駅など）は小さくしてでも全体を出す。それでも入らなければ 2 行に分け、なお入らなければ末尾を省く
         text.textSize = fitSize(text, nm, nameMax, nameH * nameFontK, minScale = 0.4f)
-        if (text.measureText(nm) > nameMax && nm.length >= 6 && nameMax > 0) {
+        if (text.measureText(nm) > nameMax && nm.length >= (if (r < rFull) 4 else 6) && nameMax > 0) {
             val (l1, l2) = splitName(nm)
             val size2 = min(nameH * 0.36f, min(fitSize(text, l1, nameMax, nameH * 0.36f), fitSize(text, l2, nameMax, nameH * 0.36f)))
             text.textSize = size2
@@ -1277,10 +1325,11 @@ class PanelRenderer(var density: Float) {
         val etaH = etaBottom - etaTop
         val slant = min(etaH * 0.45f, dp(22f))
         val el = l + nameH * 0.55f
+        val etaR = if (avoid) rightEnd(l, etaTop, rFull) else rFull
         path.reset()
         path.moveTo(el, etaTop)
-        path.lineTo(r, etaTop)
-        path.lineTo(r, etaBottom)
+        path.lineTo(etaR, etaTop)
+        path.lineTo(etaR, etaBottom)
         path.lineTo(el + slant, etaBottom)
         path.close()
         fill.color = col.eta
@@ -1324,10 +1373,10 @@ class PanelRenderer(var density: Float) {
             text.textSize = iconSize * 0.5f
             var shown = label
             var w = text.measureText(label) + iconSize * 0.4f
-            if (ix + w >= r - dp(4f)) {
+            if (ix + w >= etaR - dp(4f)) {
                 // 入らない札は、文字を少し小さくして出す（v2.28。狭い区画で、渋滞・カーナビの案内の札が消えないように）。
                 // カーナビの案内は、それでも入らなければ末尾を省く（数字の入る札は、途中で切ると違う値に見えるので省かない）
-                val room = r - dp(5f) - ix - iconSize * 0.3f
+                val room = etaR - dp(5f) - ix - iconSize * 0.3f
                 val nav = color == cNav
                 text.textSize = fitSize(text, label, room, iconSize * 0.5f, minScale = 0.7f)
                 if (text.measureText(label) > room) {
@@ -1344,11 +1393,11 @@ class PanelRenderer(var density: Float) {
             ix += w + dp(5f)
         }
         for (a in f.amenities) {
-            if (ix + iconSize > r - dp(4f)) break
+            if (ix + iconSize > etaR - dp(4f)) break
             AmenityIcons.draw(c, a, ix, iy, iconSize)
             ix += iconSize + dp(4f)
         }
-        hits.add(Hit(RectF(l, t, r, b), f, -1))
+        hits.add(Hit(RectF(l, t, rFull, b), f, -1))
     }
 
     private fun drawStatusRow(c: Canvas, s: HighwaySnapshot?, l: Float, t: Float, r: Float, b: Float) {

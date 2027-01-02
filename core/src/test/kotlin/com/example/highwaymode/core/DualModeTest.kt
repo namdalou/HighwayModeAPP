@@ -17,6 +17,7 @@ import com.example.highwaymode.core.sim.SimSink
 import com.example.highwaymode.core.sim.TraceSimulator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -372,6 +373,54 @@ class DualModeTest {
         }
     }
 
+    /** 車の画面のハイウェイ側の、施設 1 行の高さ [dp]（3 件・注意の帯なし。PanelRenderer と同じ計算） */
+    private class CarRow(val dp: Float, /** ページ送りの帯の代わりに、小さなボタンにする */ val small: Boolean, /** 帯を出したときの高さ */ val withBar: Float)
+
+    private fun carRow(w: Int, h: Int, d: Float, lay: DualLayout, l: Int = 0, r: Int = w, bottom: Int = h): CarRow {
+        val b = DualGeometry.car(w.toFloat(), h.toFloat(), l.toFloat(), r.toFloat(), 0f, lay, true, d, bottom.toFloat()).highway!!
+        val form = PanelForm.choose(b.w, b.h, d, PanelForm.CAR_MIN_ROW_DP, buttons = false)
+        assertNotEquals("横長の並び", PanelForm.PORTRAIT, form)
+        val inner = b.h - 2 * PanelForm.pad(b.h, d)
+        val small = PanelForm.smallPager(inner, d, PanelForm.CAR_PAGER_ROW_DP)
+        return CarRow(PanelForm.rowHeight(inner, d, form, bar = !small) / d, small, PanelForm.rowHeight(inner, d, form, bar = true) / d)
+    }
+
+    @Test
+    fun smallPager_keepsRowsReadableOnLowScreens() {
+        // 利用者の車（描画面 924×480・密度 1.0625、下に Android Auto の列）: 帯を出したままだと、1 行が約 73dp だった（v2.32 まで）
+        val own = carRow(924, 480, 1.0625f, DualLayout.SPLIT, 9, 915, 378)
+        assertEquals(72.8f, own.withBar, 0.5f)
+        assertTrue("小さなボタンにする", own.small)
+        // もう 1 台の車（710×480・密度 1.125、右に列）の、見やすくなったと言われた大きさ（v2.28）と同じくらい。こちらは帯のまま変えない
+        val other = carRow(710, 480, 1.125f, DualLayout.SPLIT, 14, 696, 452)
+        assertFalse("もう 1 台の車は、今までどおり", other.small)
+        assertEquals(84.5f, other.dp, 0.5f)
+        assertEquals("2 台の車で、同じ読みやすさ", other.dp, own.dp, 1f)
+
+        // ほかの大きさの車の画面: 2 画面とハイウェイだけで同じ形。ハイウェイだけの行の方が低くならない
+        class Car(val w: Int, val h: Int, val d: Float, val l: Int = 0, val r: Int = w, val bottom: Int = h)
+        for (c in listOf(
+            Car(924, 480, 1.0625f, 9, 915, 378), Car(800, 480, 1f, bottom = 383), Car(800, 480, 1f, bottom = 400), Car(800, 480, 1.25f, bottom = 383),
+            Car(710, 480, 1.125f, 14, 696, 452), Car(800, 480, 1f), Car(1024, 600, 1f, bottom = 540), Car(1280, 720, 1.25f, bottom = 640),
+            Car(1280, 720, 1.5f, bottom = 600), Car(1920, 720, 1.5f, bottom = 640), Car(1920, 1080, 2f, bottom = 980)
+        )) {
+            val name = "${c.w}×${c.h}@${c.d}"
+            val split = carRow(c.w, c.h, c.d, DualLayout.SPLIT, c.l, c.r, c.bottom)
+            val only = carRow(c.w, c.h, c.d, DualLayout.HIGHWAY, c.l, c.r, c.bottom)
+            println("$name: 2 画面 %.1f dp・ハイウェイだけ %.1f dp%s".format(split.dp, only.dp, if (split.small) "（小さなボタン。帯なら %.1f dp）".format(split.withBar) else ""))
+            assertEquals("$name: 2 画面とハイウェイだけで同じ形", split.small, only.small)
+            assertTrue("$name: ハイウェイだけの行が低くならない", only.dp >= split.dp - 0.01f)
+            // 帯をやめるのは、行がはっきり高くなるときだけ。密度の高い小さい画面（800×480@1.25）のほかは、どれも 80dp 以上
+            if (split.small) assertTrue("$name: はっきり高くなる", split.dp >= split.withBar + 10f)
+            assertTrue("$name: 読める高さ", split.dp >= (if (c.d == 1.25f && c.h == 480) 70f else 80f))
+        }
+        // 高さの足りる画面では、帯のまま（今までと同じ）
+        assertFalse(carRow(1024, 600, 1f, DualLayout.SPLIT, bottom = 540).small)
+        assertFalse(carRow(1280, 720, 1.25f, DualLayout.SPLIT, bottom = 640).small)
+        // スマホは、いつも帯（下限 0）
+        for (h in listOf(60f, 200f, 319f)) assertFalse(PanelForm.smallPager(h, 1f, 0f))
+    }
+
     // ================================================================== 画面にさわっても届かない車（v2.31）
 
     /** 右上にアイコンだけのボタン 4 つ（幅 332dp・下端 80dp の見積もり。DualCarScreen と同じ） */
@@ -418,6 +467,18 @@ class DualModeTest {
         assertEquals("一覧はボタンの下から", 100f, h.stripOver(h.highway!!), 0.01f)
         assertTrue("左の欄はボタンと重ならない", infoRight(h.highway!!, 1.125f) <= h.strip!!.l)
         assertTrue("曲名は左の欄の下に、欄の幅で", h.info!!.inside(h.highway!!) && h.info!!.r <= infoRight(h.highway!!, 1.125f) + 0.01f)
+    }
+
+    @Test
+    fun hostButtons_narrowSplitKeepsOneColumn() {
+        // 利用者の 1 台目の車で「右上にボタン」を選んだとき: ボタンの分だけ低くなって「横に長い」と判定されても、
+        // 2 画面の狭い区画（471dp）では、左の欄を作らずに、施設の一覧に幅をいっぱいに使う（v2.33）
+        val s = hostFrame(924, 480, 1.0625f, DualLayout.SPLIT, 9, 915, 378, stripH = 94f)
+        assertTrue("ボタンの下だけなら、横に長い", s.highway!!.w >= (378f - 94f) * PanelForm.WIDE_ASPECT)
+        assertEquals(PanelForm.MEDIUM, s.form)
+        // 幅が十分ある画面は、今までどおり 2 列
+        assertEquals(PanelForm.WIDE, hostFrame(2400, 600, 1.25f, DualLayout.SPLIT).form)
+        assertEquals(PanelForm.WIDE, hostFrame(924, 480, 1.0625f, DualLayout.HIGHWAY, 9, 915, 378, stripH = 94f).form)
     }
 
     @Test
@@ -475,7 +536,7 @@ class DualModeTest {
         assertEquals(1280f, f.highway!!.r, 0.01f)
         assertEquals(720f, f.highway!!.b, 0.01f)
         assertEquals(720f * DualGeometry.HOST_STRIP_MAX, f.strip!!.b, 0.01f)
-        // 下のバーが無くても、画面の下の余白を触ったら、すぐ上の区画（はじめてタップが届いたときに使う）
+        // 下のバーが無くても、画面の下の余白を触ったら、すぐ上の区画
         val s = hostFrame(710, 480, 1.125f, DualLayout.SPLIT, 14, 696, 452, 100f)
         assertTrue(s.highway!!.contains(s.snapX(705f), s.snapY(479f)))
         assertTrue(s.music!!.contains(s.snapX(2f), s.snapY(470f)))
