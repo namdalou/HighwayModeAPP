@@ -62,6 +62,12 @@ enum class PanelForm {
             else -> PORTRAIT
         }
 
+        /** 横長の並び（[WIDE]・[MEDIUM]）の、区画の内側の余白 [px] */
+        fun pad(h: Float, density: Float): Float = (h * 0.014f).coerceIn(4f * density, 8f * density)
+
+        /** [WIDE] の左の欄（走行中の情報）の幅 [px]。@param w 余白を除いた区画の幅 */
+        fun infoWidth(w: Float, density: Float): Float = (w * 0.37f).coerceIn(200f * density, 420f * density)
+
         /** 縦長の並びにしたときの、施設 1 行の高さ [dp]（3 件・注意の帯なし） */
         fun portraitRowDp(hDp: Float, buttons: Boolean): Float {
             val inner = hDp - 2 * PORTRAIT_PAD_DP

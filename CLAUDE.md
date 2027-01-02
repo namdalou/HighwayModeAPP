@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.30.1**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.31.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -22,7 +22,7 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方（`dual/CarTouch`。v2.28）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の渋滞情報（`traffic/TomTomTiles`。v2.30、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くの進む向きの線だけ残す `traffic/RouteCorridor`）、地図データに入れるオービスのまとめ方（`camera/CameraCatalog`。v2.30）。**JVM 上でテストできる** |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方と、操作のボタンを誰が描くか（`dual/CarTouch`。v2.28・v2.31）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の渋滞情報（`traffic/TomTomTiles`。v2.30、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くの進む向きの線だけ残す `traffic/RouteCorridor`）、地図データに入れるオービスのまとめ方（`camera/CameraCatalog`。v2.30）。**JVM 上でテストできる** |
 | `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`、テーマごとの色 `ThemeColors`（v2.29））と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`ui/AppTheme`・`ui/HighwayColors`・`ui/SheetDrawable`（スマホの画面のテーマと色。v2.29）、`ui/TrafficText`（渋滞情報の状態の言い方。v2.30）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）・`nav/PromptWatch`（ナビの音声案内が流れたことの検知。v2.29）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`car/CarTheme`（車の画面のテーマ。v2.29）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
 | `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール。オービスのまわりの道路・取締りの向きを調べる `CameraRefsLoader`（v2.30） |
 | `data/` | オービスの 2 つの一覧（v2.30）：`orbis.csv`（OpenStreetMap にまだ無いもの）・`orbis-osm.csv`（OpenStreetMap にある、撤去されたもの・半固定式のもの） |
@@ -31,10 +31,10 @@
 
 ### 押さえておくべき設計
 
-- **Android Auto**：Car App Library 1.8.0-rc01（v2.17 で 1.7.0 から更新）、`NavigationTemplate` ＋ Surface に自前で描画（`DualCarScreen`）。
+- **Android Auto**：Car App Library 1.8.0（v2.31。v2.17 で 1.7.0 から 1.8.0-rc01 に更新。1.8.0 の中身は rc01 と同じ）、`NavigationTemplate` ＋ Surface に自前で描画（`DualCarScreen`）。
   - **「アップデートを確認」（v2.17）**：利用者の報告「Android Auto で、左上に常に『アップデートを確認』と出て、メニュー・画面切替のボタンが出ない」。右上（右ハンドルの車では左上）のボタンは Android Auto が描く場所で、この文字はアプリのものではない。Car App Library 1.8.0-rc01（2026-08-26）に「セキュリティの修正。古い版なら更新を」とあり、Android Auto が古いライブラリのアプリにボタンの代わりにこれを出していると推測して更新した（**確証は無い**。この環境から Google の Maven につながらないので、ライブラリの API の変化は GitHub Actions のビルドで確かめた）。あわせて、**下部の切替バーを車の画面でもいつも出し、右端に［≡］メニュー**（`ModeBarRenderer.showMenuButton`・`menuAsLines`。押すと `CarMenuScreen`）を付けた（ボタンが出ない車でも画面のタッチで操作できるように）。開発者向け設定の「車の画面の表示範囲（確認用）」の 1 行目に、取り決めた Car App API レベル（`carContext.carAppApiLevel`）を出す。まだ出ると言われたら、その値と Android Auto の版をもらう。
   - **画面の大きさ（v2.17）**：`DualGeometry.car` は、安定した範囲（`onStableAreaChanged`）の下端が上がっていればその上にバーを出し（高さの 60% 以上のときだけ）、縦長の画面（幅が高さの 0.9 倍未満）の 2 画面はスマホの縦画面と同じく上下（上にハイウェイ、下に音楽）。音楽の画面は 800×480・1024×600・1280×720・1920×720 の大きさで描いて確かめた（作業用フォルダの `preview` の `screen_car*`）。
-  - **ハイウェイ側の並べ方（v2.28。`core/dual/PanelForm`）**：利用者の報告「2 画面のとき、ハイウェイ側の次の IC・SA・PA がとても小さくて読めない」。利用者の 2 台目の車（800×480・密度 1.125、右に Android Auto の列。安定した範囲 14〜696 × 〜452）は、2 画面のハイウェイ側が 377×389 画素で、v2.27 までの「縦が横より長ければ縦長」（`PanelRenderer`）では縦長の並びになり、施設の 1 行が約 40 画素だった。いまは `PanelForm.choose`：幅が高さの 1.75 倍以上なら `WIDE`（左に走行中の情報・右に一覧）、横が長ければ `MEDIUM`（一覧の下に、路線・制限速度・車速の 1 段）、縦が長くても、縦長の並びにしたときの 1 行の高さ（`portraitRowDp`。注意の帯は数えない）が `minRowDp` より低ければ `MEDIUM`。下限は車 `CAR_MIN_ROW_DP` 110dp（`DualCarScreen` が `PanelRenderer.minRowDp` に入れる）・スマホ `PHONE_MIN_ROW_DP` 44dp（60 にすると、ふつうのスマホの 2 画面まで変わる）。縦長の並びの各段の高さは `PanelForm` の定数を `PanelRenderer` と共用（片方だけ変えない）。左の列が狭くて車速の「km/h」が入らないときは数字の下に出す。
+  - **ハイウェイ側の並べ方（v2.28。`core/dual/PanelForm`）**：利用者の報告「2 画面のとき、ハイウェイ側の次の IC・SA・PA がとても小さくて読めない」。利用者の 2 台目の車（800×480・密度 1.125、右に Android Auto の列。安定した範囲 14〜696 × 〜452。v2.31 で分かった実際の描画面は 710×480 で、列は描画面の外）は、2 画面のハイウェイ側が 377×389 画素で、v2.27 までの「縦が横より長ければ縦長」（`PanelRenderer`）では縦長の並びになり、施設の 1 行が約 40 画素だった。いまは `PanelForm.choose`：幅が高さの 1.75 倍以上なら `WIDE`（左に走行中の情報・右に一覧）、横が長ければ `MEDIUM`（一覧の下に、路線・制限速度・車速の 1 段）、縦が長くても、縦長の並びにしたときの 1 行の高さ（`portraitRowDp`。注意の帯は数えない）が `minRowDp` より低ければ `MEDIUM`。下限は車 `CAR_MIN_ROW_DP` 110dp（`DualCarScreen` が `PanelRenderer.minRowDp` に入れる）・スマホ `PHONE_MIN_ROW_DP` 44dp（60 にすると、ふつうのスマホの 2 画面まで変わる）。縦長の並びの各段の高さは `PanelForm` の定数を `PanelRenderer` と共用（片方だけ変えない）。左の列が狭くて車速の「km/h」が入らないときは数字の下に出す。
   - **2 画面の下部バー（v2.18）**：利用者の指示「2 画面のとき、下の［音楽］［2画面］［ハイウェイ］を画面の右半分（ハイウェイ側）に収め、音楽側を一番下まで表示して大きく」。`DualGeometry.arrange` の SPLIT（左右）は、バーをハイウェイ側の下だけ（`Box(mx + div, areaB, r, bottom)`）、音楽側と区切り線は表示範囲の下端まで。車・スマホの横画面の両方。音楽だけ・ハイウェイだけ・上下の 2 画面（縦長の画面）は、今までどおり下に横いっぱい。利用者の車（800×480。下に Android Auto の列があり、安定した範囲の下端 383）は、音楽側が 357×323 → 357×383（`vh` 362 → 429）になり、縦長の並び（上に 3 行、中央にジャケット）に変わる。バーは幅 約 440px で `ModeBarRenderer` の `wide` にならないので、左の情報（渋滞の要約・案内）は出ず、ボタンが横いっぱいに並ぶ。テストは `DualModeTest.geometry_splitBarStaysOnHighwaySide`。
   - 描画は専用スレッド（THREAD_PRIORITY_DISPLAY）で、30fps（一時停止中 15fps、ハイウェイだけのとき 10fps。下のバーの曲名を流している間は 30fps）。開発者向け設定の「車の画面を 60fps で描く（試験）」（`Prefs.carFps60`。v2.21）で再生中は 60fps（`frameMs`）。
   - **画面へ出す時刻をそろえる（v2.15）**：出す時刻（`postAtNs`。System.nanoTime）は 33.33ms ごとの決まった時刻。描くのにかかる時間の見積もり（`drawCostNs`。最近の最大に近い値）＋余裕だけ前から描き始め（`waitUntil`）、描き終えたら決まった時刻まで待ってから `unlockCanvasAndPost`。Handler は 1ms 刻みなので、少し早めに起こしてもらって `LockSupport.parkNanos` で合わせる。利用者の報告「Android Auto でスペアナがときどきカクつく」への対策（出す時刻のぶれで、スマホの中の画面の合成の区切りをまたぐフレームが出る）。まだカクつくと言われたら、`DRAW_MARGIN_NS`・`drawCostNs` の決め方、解析の間隔（`SpectrumEngine.READ_PERIOD_NS`）を見直す。
@@ -57,18 +57,27 @@
   - 確かめ方：作業用フォルダのまねた車（下の「画面のタッチ」）に昼・夜の知らせを足し、つないだとき・走行中・続けて何度も・設定で固定・スマホの向き・つなぎ直しで、正しいテーマで描くか、前の色が残らないかを見た。ダークは v2.28 と 1,686 枚で違い 0。
   - 確認用：「車の画面の表示範囲（確認用）」の「テーマ」の行（`CarTheme.report`：設定・Android Auto の知らせ・変わった回数と時刻・いまの読み取り）。
 - **右上のボタン（ActionStrip）**：`NavigationTemplate` では必須（1 つは必ず要る）。出し入れは Android Auto 側が行い、約 10 秒操作が無いと隠れます（アプリから時間は変えられない）。
-  - **v2.18 から最小限**：利用者の指示「右上のボタンのうち、メニュー・画面切替など、ほかに出ているボタンと重複しているものは不要。それ以外も必要最小限に」（v2.17 の 1.8.0-rc01 への更新で、利用者の車でもボタンが出るようになった。800×480 では文字つきの 4 つ［画面切替］［施設］［オービス登録］［メニュー］が上の幅の 85% を占め、2 画面の音楽側の曲名を隠していた）。組み合わせは `DualCarScreen.StripKind`：画面のタップが一度でも届いた車（v2.28 から車の画面ごとに `LocalState.carTouchSeen`。下の「画面のタッチ」。v2.27 までは全部の車で 1 つの `Prefs.carTouch`）は**アイコンだけ 1 つ**（`iconAction`）＝高速道路（`DualMode.highwayActive`）では［オービス登録］（`ic_car_camera`）、外では［スペアナの表示］（`ic_car_spectrum`。`CarSpectrumScreen` を開く。高速道路の外ではオービスは使われないため）。タップが一度も届いていない車（タッチのできない車・ダイヤル操作の車。下部バーを押せない）は、［画面切替］［オービス登録（アイコン）］［メニュー（アイコン）］／［ハイウェイ表示］［メニュー（アイコン）］（v2.28。v2.27 までは文字のボタン 4 つで、［施設］もあった）。そのため、更新後の最初の接続では、画面に触れるまで前のボタンが出る（触れると `invalidate()` で 1 つになる）。「施設」（`FacilityListScreen`）は車のメニューの 1 行目に移した（下の「車のメニュー」）。幅の見積もり（`stripWidthEstimate`）は、アイコン 1 つ 72dp・［画面切替］170dp・［ハイウェイ表示］242dp。確認用の「車の画面の表示範囲（確認用）」に、いまの組み合わせを出す。
-  - **画面のタッチ（v2.28。判断は `core/dual/CarTouch`）**：利用者の報告「この画面サイズの車で、下の［音楽］［2画面］［ハイウェイ］が反応しない」。Android Auto は、テンプレートの「地図の操作」のボタン（`setMapActionStrip`）に `Action.PAN` を入れたアプリにだけ画面のタッチを知らせる決まり（[interact-map](https://developer.android.com/training/cars/apps/library/interact-map)。タップは `onClick`、ダブルタップは `onScale` の 2 倍）で、v2.27 までは入れていなかった（それでも知らせる車と、知らせない車がある）。あわせて、タップが届いた記録が全部の車で 1 つだったので、届かない車でも右上の［画面切替］が出ず、切り替える方法が無かった。いまは:
+  - **v2.18 から最小限**：利用者の指示「右上のボタンのうち、メニュー・画面切替など、ほかに出ているボタンと重複しているものは不要。それ以外も必要最小限に」（v2.17 の 1.8.0-rc01 への更新で、利用者の車でもボタンが出るようになった。800×480 では文字つきの 4 つ［画面切替］［施設］［オービス登録］［メニュー］が上の幅の 85% を占め、2 画面の音楽側の曲名を隠していた）。組み合わせは `DualCarScreen.StripKind`：画面のタップが一度でも届いた車（v2.28 から車の画面ごとに `LocalState.carTouchSeen`。下の「画面のタッチ」。v2.27 までは全部の車で 1 つの `Prefs.carTouch`）は**アイコンだけ 1 つ**（`iconAction`）＝高速道路（`DualMode.highwayActive`）では［オービス登録］（`ic_car_camera`）、外では［スペアナの表示］（`ic_car_spectrum`。`CarSpectrumScreen` を開く。高速道路の外ではオービスは使われないため）。タップが一度も届いていない車（タッチを渡さない車・ダイヤル操作の車。下部バーを押せない）は、v2.31 から `StripKind.HOST`（いつも出す 4 つ。下の「画面にさわっても届かない車」。v2.28〜v2.30 は［画面切替］［オービス登録］［メニュー］など、v2.27 までは文字のボタン 4 つ）。そのため、入れ直した後・はじめての車の最初の接続では、画面に触れるまでこの形になる（触れると `noteTouch` → `refreshTemplate` で 1 つになる）。「施設」（`FacilityListScreen`）は車のメニューの 1 行目に移した（下の「車のメニュー」）。幅の見積もり（`stripWidthEstimate`）は、アイコン 1 つ 72dp・`HOST` の 4 つ 332dp。確認用の「車の画面の表示範囲（確認用）」に、いまの組み合わせを出す。
+  - **画面のタッチ（v2.28。判断は `core/dual/CarTouch`）**（**この直しでは、利用者の 2 台目の車のタッチは届かなかった**。PAN を入れても 0 回。v2.31 の対応は下の「画面にさわっても届かない車」）：利用者の報告「この画面サイズの車で、下の［音楽］［2画面］［ハイウェイ］が反応しない」。Android Auto は、テンプレートの「地図の操作」のボタン（`setMapActionStrip`）に `Action.PAN` を入れたアプリにだけ画面のタッチを知らせる決まり（[interact-map](https://developer.android.com/training/cars/apps/library/interact-map)。タップは `onClick`、ダブルタップは `onScale` の 2 倍）で、v2.27 までは入れていなかった（それでも知らせる車と、知らせない車がある）。あわせて、タップが届いた記録が全部の車で 1 つだったので、届かない車でも右上の［画面切替］が出ず、切り替える方法が無かった。いまは:
     - **PAN**（`PanProbe`）：画面が出て左右の端が落ち着いたら（`startSettling` → `settleScreen`。知らせから 0.7 秒、知らせが無ければ 1.5 秒）入れる。タッチできる車では画面に出ない。タッチできない車ではボタンの列の分だけ片側が狭くなる（40〜140dp）ので、外して元に戻ったら「この画面では入れない」（`LocalState.noteCarPanButton`。別々の 2 回で出たときだけ覚える。取り違えるとボタンが効かなくなるため）。4 秒たっても戻らなければ別の理由とみなして入れ直す。確かめている間は、入れる前の端で描く（並びが動いて見えないように）。Car App API レベル 1 では入れない。タップが届いた車では、確かめずにすぐ入れる。
-    - **車の画面の見分け**（`CarScreenKey`。例: 2 台目の車 `800x480@180-R`、前からの車 `800x480@…-B`）ごとに、タップが届いたか・PAN のボタンが出るかを `LocalState`（バックアップしない）に覚える。画面が出た直後は、最後に使った画面（`carLastScreen`）の記録で右上のボタンを決める。
+    - **車の画面の見分け**（`CarScreenKey`。例: 2 台目の車 `710x480@180`（v2.31 の報告の値。列は描画面の外なので付かない）、前からの車 `800x480@…-B`）ごとに、タップが届いたか・PAN のボタンが出るかを `LocalState`（バックアップしない）に覚える。画面が出た直後は、画面の大きさと記録から見当を付ける（`CarButtons.guessTouch`。v2.31。v2.30 までは最後に使った画面 `carLastScreen` の記録）。
     - テンプレートを作り直すのは、右上の組み合わせか PAN の有無が変わるときだけ（`refreshTemplate`）。
     - **すばやく続けて押したとき**（`TapFilter`）：ダブルタップは `onScale` の 2 倍で届き、1 回目を `onClick` で知らせるかは車による（未確認）ので、どの届き方でも「1 回目」と「続けた 2 回目以降（`again`。0.45 秒・48dp 以内）」に数え直す。`handleClick` で 2 回目以降が効くのは、1 回目と同じ物に当たったページ送り・曲送り（`PlayerRenderer.isSkipAt`）だけ（`repeatable`）。画面の切替は 1 回目で並びが変わり、2 回目が別のボタン（音楽側の曲送りなど）に当たることがあるため。メニュー・施設の詳細は、この画面がいちばん上のときだけ開く（`open`）。ボタンの間（12dp まで。`ModeBarRenderer.hitAt`）・画面の端の余白（`DualFrame.snapX`・`snapY`）は、いちばん近い所を押したことにする。
     - 開発者向け設定の「車の画面のタッチの受け取り方」（`Prefs.carPan`：自動・いつも指定を入れる・入れない。変えると車の画面ごとの記録も消す）と、「車の画面の表示範囲（確認用）」の `touchReport`（画面の見分け・PAN の状態・届いた操作の数・触れたのに届かなかったとみられる回数・最後のタップの位置と行き先）。
     - 確かめ方：作業用フォルダに、Android・Car App Library の代用品（描画は Skia、Looper・Handler・Lifecycle・SharedPreferences も動くもの）と「まねた車」（公開されている AOSP の Car Templates Host の決まり: PAN が無いとタッチを知らせない・タッチできる車では PAN のボタンを出さない・ボタンは 10 秒で隠れる・表示範囲の知らせ）を作り、リポジトリの `DualCarScreen.kt` をそのまま動かした（11 通り。v2.27 のコードでは利用者の報告どおり 4 つのボタンが反応しない）。
-  - 画面は常に上端から描きます。ボタンが出ている間（`onVisibleAreaChanged` の top > 0）だけ、施設一覧の列を下へずらします。
+  - **画面にさわっても届かない車（v2.31。`core/dual/CarTouch` の `CarButtons`・`DualGeometry.carHostButtons`・`DualCarScreen` の `StripKind.HOST`）**：利用者の報告「v2.28 のあと、表示は大きくなり見やすくなったが、下部の 3 つのボタンと再生ボタンなど全部が反応しない。このアプリ以外では反応する」。確認用のコピー: 描画面 710×480・180dpi・レベル 8・表示範囲も安定した範囲も 14,100,696,452・PAN 入れた・タッチ画面あり・**タップ／拡大／ドラッグ 0 回**。公式の説明にも「車によっては `SurfaceCallback` の操作の知らせが来ない。必要な操作は地図の操作のボタンで用意すること」とある（[NavigationTemplate](https://developer.android.com/reference/androidx/car/app/navigation/model/NavigationTemplate)・[SurfaceCallback](https://developer.android.com/reference/androidx/car/app/SurfaceCallback)）。**アプリの側から届くようにする方法は無い**（この車が渡さない理由は分からない）。そこで、タップが一度も届いていない画面では、操作を Android Auto が描くボタンだけで行い、**押せないボタンは描かない**。いまは:
+    - **形の決め方**：`CarButtons.useHost(Prefs.carButtons, touchSeen)`。設定「車の画面の操作ボタン」（`car_buttons`。0 自動・1 いつも右上・2 いつも画面の下。番号は変えない）が自動なら、タップが届いたことのない画面だけ。届いていない形のときに 1 回でも届いたら `noteTouch` で下のバーの形に替える（その 1 回は切り替えるだけで、押した所の操作はしない）。
+    - **ボタン**：右上（`setActionStrip`。4 つまで・文字なし）に、ほかの 2 つの画面（`CarButtons.targets`。並びはいつも 音楽 → 2画面 → ハイウェイ）・再生／一時停止・次の曲。`Action.FLAG_IS_PERSISTENT`（レベル 5 から）で隠れないようにする。右端（`setMapActionStrip`。レベル 2 から・PAN を入れて 4 つまで・アイコンだけ。約 10 秒で隠れる）に、音楽では メニュー・前の曲、ハイウェイでは メニュー・オービス登録（`highwayActive` のとき）。**2 画面では右端に出さない**（列の分だけ一覧が狭くなり、施設の名前が切れる）。幅が `SIDE_MIN_WIDTH_DP` 520dp 未満・右端を受け付けない車・レベル 1 では、右上の 4 つ目を次の曲ではなくメニューに（`TemplateKey.menuOnTop`）。
+    - **区画割り**（`DualGeometry.carHostButtons`）：下部バーなし。いつも出ている右上のボタンの場所 `DualFrame.strip`（幅は見積もり、下端は知らせてきた上端の最大と見積もり 80dp の大きいほう `hostStripH`）を空ける。音楽の区画・ハイウェイの左の欄は上端から使い、一覧だけボタンの下から。`info` は下部バーの左側と同じ情報の表示だけの段（`ModeBarRenderer.drawInfo`：ハイウェイだけ＝曲名、高速道路での音楽だけ＝次の施設・渋滞）。ハイウェイ側の並べ方は `DualFrame.form` で決めて部品に渡す（曲名の段の置き場所と食い違わないように。v2.31 の途中で、480×480 の画面で左の欄がボタンに隠れた）。
+    - **部品の側**：`PanelRenderer` の `form`・`pageButtons`（ページ送りの帯を描かない。その分 一覧が大きい。一覧より先の渋滞などは `drawBeyond` の 1 行）・`fixedTop`・`infoReserve`・`rightReserve`、`PlayerRenderer` の `controls`（false なら操作ボタンを描かず `openLayout` で配置）・`setSoloSize` の 3・4 番目（右上の空ける所）。どれも初期値は今までどおりで、**タップが届く車・スマホの描き方は v2.30.1 と 1 画素も変わらない**（2,684 枚で確かめた）。**画面に描くボタンを足すときは、この形では描かず、代わりを右上・右端・メニューに用意する**。
+    - **右端のボタンと表示範囲**：ボタンの列の分だけ、知らせてくる左右の端が狭くなる。画面の並びが動いて見えないように、入れる前の端で描き続け（`PanProbe.left`・`right` の `icons`、`side()`）、ハイウェイの一覧だけ、列の幅だけ右を空ける（`shiftSide`。なめらかに）。PAN のボタンが出たかを幅で確かめる方法（`PanProbe` の CHECK）は使えないので、この形では Android Auto が知らせるタッチ画面の有無で PAN を決める（`startProbe`）。
+    - **左右どちらに出るか**：右ハンドルの車でも、右上・右端に出る（日本の車で撮った写真のある[記事](https://music-lifestyle.net/android-auto_yahoo-car-navi/)。Yahoo!カーナビの 4 つのボタンが右上にあり、幅は地図の約 27%・下端は約 88dp で、見積もりと合う）。
+    - 確認用：「車の画面の表示範囲（確認用）」の「操作のボタン」「右上のボタン」「Android Auto のボタンが押された回数（最後に押したボタンと時刻）」。**右上のボタンも反応しないと言われたら、まずこの回数を見る**：0 のままなら、Android Auto がこのアプリの画面への操作を何も渡していない（スマホの画面のバーで切り替えると車の画面も替わるので、その間の逃げ道になる）。
+    - 確かめ方：下の「まねた車」に、タッチを渡さない車（`deafCar`）・いつも出すボタン・右端のボタンの列・それを隠したことを知らせる車／知らせない車を足し、ボタンだけで全部の操作ができるか・並びが動かないかを 20 通りで、ほかの大きさの画面 8 通り（800×480 下に列・1024×600・1280×720・1920×720・1080×1920・右に列のある 1280×720・480×480・密度の高い 800×480）を絵で見た。テストは `DualModeTest` の `hostButtons_*`・`CarTouchTest`。
+  - 画面は常に上端から描きます。ボタンが出ている間（`onVisibleAreaChanged` の top > 0）だけ、施設一覧の列を下へずらします（タップが届く車。届かない車はいつもボタンの下から）。
   - **隠れても表示範囲を戻してこない車がある**（v2.3 で一覧が下がったままになった）。v2.4 から `stripShownAt`（画面の表示・`onGetTemplate`・タップ・ボタン・上端が下がった通知で更新）から `STRIP_HIDE_MS`（10 秒）たったら、通知が無くても隠れたとみなして戻します。ずらす量は `animateShift` でなめらかに変えます（`PanelRenderer.topRightReserveH`）。
   - `invalidate()` はボタンの組み合わせが変わるときだけ呼んでください（呼ぶたびにボタンが出直すため）。
-- **車のメニュー（`CarMenuScreen`）と、スペアナの表示を選ぶ画面（v2.14、`CarSpectrumScreen`）**：一覧は走行中に出せる 6 件まで。メニューは「前方の施設の一覧・ハイウェイの表示・スペアナの表示・テーマ（v2.29）・再探索・一般道モード・自動切替」の 6 件で（v2.18 で 1 行目を「画面の切替」から「前方の施設の一覧」に替えた。画面の切替は下部バー、タッチできない車は右上の［画面切替］で重複するため）、「終了」は v2.14 から右上の電源のボタン（`ic_car_exit`。この画面の右上のボタンは 2 つまで・文字を出せるのは 1 つまでなので、アイコンだけ）。
+- **車のメニュー（`CarMenuScreen`）と、スペアナの表示を選ぶ画面（v2.14、`CarSpectrumScreen`）**：一覧は走行中に出せる 6 件まで。メニューは「前方の施設の一覧・ハイウェイの表示・スペアナの表示・テーマ（v2.29）・再探索・一般道モード・自動切替」の 6 件で（v2.18 で 1 行目を「画面の切替」から「前方の施設の一覧」に替えた。画面の切替は下部バー、タップが届かない車は右上のボタンで重複するため。タップが届かない車では、施設の詳細・先の施設はここからだけ開ける）、「終了」は v2.14 から右上の電源のボタン（`ic_car_exit`。この画面の右上のボタンは 2 つまで・文字を出せるのは 1 つまでなので、アイコンだけ）。
   - **車の画面の決まり（v2.15。`car/CarTemplates` の先頭に全部書いてある。破ると「予期せぬエラーが発生したため終了します」で落とされる）**：①画面は最初の画面（NavigationTemplate）から 5 段まで・**5 段目は一覧（ListTemplate）にできない**、②同じ画面の中身を変えるのも 1 段と数えられる（数えられない「更新」は、一覧なら題名・行の数・各行の題名が同じとき）、③一覧・詳細の右上のボタンは 2 つまで・**文字は 1 つだけ**、④題名は空にできない、⑤画面を作る処理・押したときの処理の例外はアプリごと落ちる。画面は `CarTemplates.safe { }`・`CarTemplates.click { }` で包み、行の数・題名が変わる内容に替えるときは `CarTemplates.reopenLater`（最初の画面に戻してから開き直す）。日本メーカーの車は、段の数の制限をゆるめる仕組み（Adaptive task limits）が使えない。
   - v2.14 は「照明の色を選ぶ」（メニュー → スペアナの表示 → アナログメーター → 色の一覧）が 5 段目の一覧になって落ちた。いまは一覧を開かず、**行を押すたびに照明の色が切り替わる**（題名は「照明の色（押すたびに切り替え）」のまま、説明に「いま: ○ → 次: △」）。メニューの「一般道モード」「自動切替」は `Toggle`。施設一覧（`FacilityListScreen`）は開いたときの行の並び・題名のまま説明だけ更新し、SA/PA の切り替えは `reopenLater`。動作状態（`RunStatusScreen`）も並びを固定。
   - `CarSpectrumScreen` は 2 段：1 段目「LED バー（標準）」「カーオーディオ（3 種類）」「アナログメーター（2 種類）」「バー・曲線・ドット（4 種類）」「画面のテーマ（押すたびに切り替え）」（v2.29）、2 段目にそれぞれの種類（アナログメーターは「照明の色（押すたびに切り替え）」と「メーターを 1 つにする」（`Toggle`）も）。選んだら `popToRoot()` で音楽の画面に戻る。行の絵は `drawDemo` の止まった 1 枚（144×90 画素。`oneMeter` でメーターは 1 つを大きく）を `IconCompat.createWithBitmap` で付ける（`SpectrumStyle.version` が変わったら作り直す）。
@@ -259,7 +268,7 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.30.1 時点で 215 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.31.0 時点で 223 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
@@ -307,9 +316,16 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.30.1 時点）
+## 実機で未確認の点（v2.31.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.31 で入れたもの:
+
+- 2 台目の車（描画面 710×480）で、**右上・右端のボタン（Android Auto が描くもの）が反応するか**（v2.30.1 までの報告の「全部が反応しない」に、右上のボタンが入っていたかは聞けていない）。右上の 4 つがいつも出たままか（隠さない指定 `FLAG_IS_PERSISTENT` が効くか。隠れるなら、どうすると出直すか）、右上・右端に出るか（左なら見積もりの位置を直す）、一覧・曲名とボタンが重ならないか（空ける高さ 100px）。反応しなければ、「Android Auto のボタンが押された回数」の入ったコピーと、画面の写真をもらう。
+- 画面を切り替えたとき、ボタンの絵が替わるのが遅くないか（テンプレートを作り直す）。続けて何度も切り替えたときに、Android Auto が画面の更新を断らないか。
+- これまでの車（タップが届いた記録のある車）で、今までどおり下のバーのままか。入れ直した後は、1 回触れると下のバーに替わるか。
+- Car App Library 1.8.0（正式版）で変わったところが無いか。
 
 v2.30 で入れたもの:
 
@@ -325,8 +341,7 @@ v2.29 で入れたもの:
 
 v2.28 で入れたもの:
 
-- 800×480 で右に Android Auto の列がある車で、下のボタンが反応するようになったか（原因は決まりと「まねた車」からの推測。この車で確かめたものではない）。反応しなければ「車の画面の表示範囲（確認用）」のコピーをもらう: 「タッチを受け取る指定（PAN）」が「入れた」なのにタップ 0 回で「触れたのに届かなかったとみられる回数」が増えるなら、Android Auto がタッチを知らせていない（右上の［画面切替］で操作してもらう）。タップの回数が増えるのに切り替わらないなら「最後のタップ」の位置と区画のずれを見る。
-- 2 画面のハイウェイ側の一覧の大きさ（1 行 約 95 画素）の見え方。
+- （確認済み）800×480 で右に Android Auto の列がある車: 2 画面のハイウェイ側は「大きくなり見やすくなった」。下のボタンは、PAN を入れても**反応しなかった**（タップ 0 回）→ v2.31。
 - これまでの車（下に列のある 800×480）で、ボタンの反応の速さが変わっていないか（Android Auto が、ダブルタップかどうかを見分けるためにタップを少し遅らせて知らせる可能性）。遅ければ「車の画面のタッチの受け取り方」を「指定を入れない」に。タッチできる車で、画面の横に「地図を動かす」のボタンが出ていないか。
 - 更新後の最初の 1 回だけ、これまでの車でも右上に［画面切替］などが出る（触れると 1 つに）。
 

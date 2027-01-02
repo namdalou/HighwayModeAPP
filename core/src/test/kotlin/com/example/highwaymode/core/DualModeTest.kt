@@ -1,6 +1,7 @@
 package com.example.highwaymode.core
 
 import com.example.highwaymode.core.dual.Box
+import com.example.highwaymode.core.dual.DualFrame
 import com.example.highwaymode.core.dual.DualGeometry
 import com.example.highwaymode.core.dual.DualLayout
 import com.example.highwaymode.core.dual.HighwayPresence
@@ -368,6 +369,128 @@ class DualModeTest {
         for ((w, h) in listOf(411f to 842f, 360f to 620f)) {
             val b = DualGeometry.phone(w * 2f, h * 2f, DualLayout.HIGHWAY, 2f).highway!!
             assertEquals("$w×$h", PanelForm.PORTRAIT, PanelForm.choose(b.w, b.h, 2f, PanelForm.PHONE_MIN_ROW_DP, buttons = true))
+        }
+    }
+
+    // ================================================================== 画面にさわっても届かない車（v2.31）
+
+    /** 右上にアイコンだけのボタン 4 つ（幅 332dp・下端 80dp の見積もり。DualCarScreen と同じ） */
+    private fun hostFrame(
+        w: Int, h: Int, d: Float, lay: DualLayout, l: Int = 0, r: Int = w, bottom: Int = h, stripH: Float = 80f * d, ticker: Boolean = false
+    ): DualFrame = DualGeometry.carHostButtons(
+        w.toFloat(), h.toFloat(), l.toFloat(), r.toFloat(), lay, d, bottom.toFloat(), stripW = 332f * d, stripH = stripH, ticker = ticker
+    )
+
+    /** 横に長い並びの、左の欄（走行中の情報）の右端 */
+    private fun infoRight(hw: Box, d: Float): Float {
+        val pad = PanelForm.pad(hw.h, d)
+        return hw.l + pad + PanelForm.infoWidth(hw.w - 2 * pad, d)
+    }
+
+    @Test
+    fun hostButtons_thisCarUsesTheWholeScreen() {
+        // 利用者の車（描画面 710×480・密度 1.125。表示範囲 14,100,696,452）。画面にさわっても届かないので、下のバーは描かない
+        fun frame(lay: DualLayout, ticker: Boolean = false) = hostFrame(710, 480, 1.125f, lay, 14, 696, 452, stripH = 100f, ticker = ticker)
+        val s = frame(DualLayout.SPLIT)
+        println("この車の 2 画面: 音楽 ${s.music}・ハイウェイ ${s.highway}・右上のボタン ${s.strip}・${s.form}")
+        assertNull("押せない下のバーは出さない", s.bar)
+        assertEquals("音楽 : ハイウェイ = 4 : 5", 682f * 4f / 9f, s.music!!.w, 0.01f)
+        assertEquals("音楽は下端まで", 452f, s.music!!.b, 0.01f)
+        assertEquals("音楽は上端から（ボタンは音楽の側に掛からない）", 0f, s.music!!.t, 0.01f)
+        assertTrue("ボタンはハイウェイ側の上だけ", s.strip!!.l >= s.music!!.r)
+        assertEquals("大きな行の並びのまま", PanelForm.MEDIUM, s.form)
+        // 施設の一覧に使える高さ: 下のバーのあったとき（v2.28〜v2.30）の、ページ送りを除いた高さより低くならない
+        val before = DualGeometry.car(710f, 480f, 14f, 696f, 0f, DualLayout.SPLIT, true, 1.125f, 452f).highway!!
+        assertTrue("一覧の高さ", s.highway!!.h - s.stripOver(s.highway!!) >= before.h - 40f * 1.125f)
+
+        val m = frame(DualLayout.MUSIC)
+        assertEquals(682f, m.music!!.w, 0.01f)
+        assertEquals("音楽だけ: 下端まで", 452f, m.music!!.b, 0.01f)
+        assertNull("高速道路の外では、下の段も出さない", m.info)
+        val t = frame(DualLayout.MUSIC, ticker = true)
+        assertEquals("高速道路では、下に次の施設など", t.music!!.b, t.info!!.t, 0.01f)
+        assertEquals(452f, t.info!!.b, 0.01f)
+        assertTrue("読める高さ", t.info!!.h >= 44f * 1.125f)
+
+        val h = frame(DualLayout.HIGHWAY)
+        assertEquals(PanelForm.WIDE, h.form)
+        assertEquals("左の欄は上端から", 0f, h.highway!!.t, 0.01f)
+        assertEquals("一覧はボタンの下から", 100f, h.stripOver(h.highway!!), 0.01f)
+        assertTrue("左の欄はボタンと重ならない", infoRight(h.highway!!, 1.125f) <= h.strip!!.l)
+        assertTrue("曲名は左の欄の下に、欄の幅で", h.info!!.inside(h.highway!!) && h.info!!.r <= infoRight(h.highway!!, 1.125f) + 0.01f)
+    }
+
+    @Test
+    fun hostButtons_nothingIsHiddenOnAnyScreen() {
+        class Car(val w: Int, val h: Int, val d: Float, val l: Int = 0, val r: Int = w, val bottom: Int = h)
+        val cars = listOf(
+            Car(710, 480, 1.125f, 14, 696, 452), Car(800, 480, 1f, bottom = 383), Car(1024, 600, 1f, bottom = 540), Car(1280, 720, 1.25f, bottom = 640),
+            Car(1920, 720, 1.25f, 200, 1720, 640), Car(1280, 720, 1.5f, 0, 1140), Car(2400, 900, 1.5f), Car(2400, 600, 1.25f),
+            // 縦長・ほかのアプリと並べて狭くなった画面・密度の高い小さい画面
+            Car(1080, 1920, 1.5f, bottom = 1760), Car(768, 1024, 1f), Car(480, 480, 1f, bottom = 400), Car(480, 360, 1f), Car(800, 480, 1.5f, bottom = 400), Car(400, 480, 1f)
+        )
+        for (c in cars) for (lay in DualLayout.values()) for (ticker in listOf(false, true)) {
+            val f = hostFrame(c.w, c.h, c.d, lay, c.l, c.r, c.bottom, ticker = ticker)
+            val name = "${c.w}×${c.h}@${c.d} $lay"
+            val area = Box(c.l.toFloat(), 0f, c.r.toFloat(), c.bottom.toFloat())
+            val strip = f.strip!!
+            assertNull(name, f.bar)
+            listOfNotNull(f.music, f.highway, f.info, f.divider, strip).forEach { assertTrue("$name: 画面内 $it", !it.isEmpty && it.inside(area)) }
+            f.music?.let { m -> f.highway?.let { assertFalse("$name: 音楽とハイウェイ", overlap(m, it)) } }
+            f.music?.let { m -> f.info?.let { assertFalse("$name: 音楽と下の段", overlap(m, it)) } }
+            // 2 画面の音楽の側（文字が上端にある）は、ボタンに隠れない
+            if (lay == DualLayout.SPLIT) assertFalse("$name: 音楽とボタン ${f.music} $strip", overlap(f.music!!, strip))
+            assertEquals("$name: 並べ方はハイウェイのあるときだけ", f.highway != null, f.form != null)
+            val hw = f.highway ?: continue
+            val wide = f.form == PanelForm.WIDE
+            if (wide) {
+                // 左の欄が上端から始まるのは、ボタンが掛からないときだけ（見積もりの余裕 10dp まで）
+                assertTrue("$name: 左の欄とボタン", hw.t >= strip.b - 0.01f || infoRight(hw, c.d) <= strip.l + 10f * c.d + 0.01f)
+            }
+            f.info?.let {
+                // 曲名の段は、左の欄の下（欄の幅）か、ハイウェイの区画の下
+                if (wide) assertTrue("$name: $it", it.inside(hw) && it.r <= infoRight(hw, c.d) + 0.01f) else assertFalse("$name: $it", overlap(hw, it))
+            }
+            // 施設の一覧に、少なくとも 1 行は読める高さが残る
+            assertTrue("$name: 一覧の高さ", hw.h - f.stripOver(hw) >= 110f * c.d)
+        }
+    }
+
+    @Test
+    fun hostButtons_musicOnlyAreaIsSharedByEveryLayout() {
+        // 2 画面のスペアナを「音楽だけ」と同じ本数・段数で描くための区画（v2.26 と同じ決まり）
+        for (ticker in listOf(false, true)) {
+            val solo = hostFrame(710, 480, 1.125f, DualLayout.MUSIC, 14, 696, 452, 100f, ticker).music!!
+            for (lay in DualLayout.values()) {
+                val b = hostFrame(710, 480, 1.125f, lay, 14, 696, 452, 100f, ticker).soloMusic
+                assertTrue("$lay", b.inside(solo) && solo.inside(b))
+            }
+        }
+    }
+
+    @Test
+    fun hostButtons_oddAreas() {
+        // 表示範囲がおかしい（狭すぎ・画面外）ときは画面全体、ボタンの下端がおかしいときは画面の 4 割まで
+        val f = hostFrame(1280, 720, 1.25f, DualLayout.HIGHWAY, -10, 300, 200, stripH = 700f)
+        assertEquals(1280f, f.highway!!.r, 0.01f)
+        assertEquals(720f, f.highway!!.b, 0.01f)
+        assertEquals(720f * DualGeometry.HOST_STRIP_MAX, f.strip!!.b, 0.01f)
+        // 下のバーが無くても、画面の下の余白を触ったら、すぐ上の区画（はじめてタップが届いたときに使う）
+        val s = hostFrame(710, 480, 1.125f, DualLayout.SPLIT, 14, 696, 452, 100f)
+        assertTrue(s.highway!!.contains(s.snapX(705f), s.snapY(479f)))
+        assertTrue(s.music!!.contains(s.snapX(2f), s.snapY(470f)))
+    }
+
+    @Test
+    fun hostButtons_otherCarsAreUnchanged() {
+        // 画面のタップが届く車の区画には、右上のボタンの場所・並べ方の指定は無い（部品が今までどおり区画の大きさから決める）
+        for (lay in DualLayout.values()) {
+            val f = DualGeometry.car(800f, 480f, 0f, 800f, 0f, lay, true, 1f, 383f)
+            assertNull(f.strip)
+            assertNull(f.info)
+            assertNull(f.form)
+            assertNotNull(f.bar)
+            assertEquals(0f, f.stripOver(f.soloMusic), 0f)
         }
     }
 }

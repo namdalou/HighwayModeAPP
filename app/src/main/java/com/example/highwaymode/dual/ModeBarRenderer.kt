@@ -216,6 +216,33 @@ class ModeBarRenderer(var density: Float) {
     }
 
     /**
+     * 下部バーの無い車の画面（v2.31。画面にさわっても届かない車。DualGeometry.carHostButtons）で、バーの左側と同じ情報を
+     * 表示だけで描く（押せるものは描かない）。「ハイウェイだけ」では再生中の曲、高速道路での「音楽だけ」では次の施設など
+     */
+    fun drawInfo(c: Canvas, l: Float, t: Float, r: Float, b: Float, layout: DualLayout, snap: HighwaySnapshot?) {
+        hits.clear()
+        marqueeMoving = false
+        marqueeWaitMs = Long.MAX_VALUE
+        val pad = min((b - t) * 0.1f, dp(6f))
+        when (layout) {
+            DualLayout.HIGHWAY -> drawNowPlaying(c, l + pad, t + pad, r - pad, b - pad, button = false)
+            else -> {
+                if (col.bg != 0) {
+                    fill.color = col.bg
+                    c.drawRect(l, t, r, b, fill)
+                }
+                stroke.color = col.edge
+                stroke.strokeWidth = max(1f, dp(1f))
+                c.drawLine(l, t + stroke.strokeWidth / 2, r, t + stroke.strokeWidth / 2, stroke)
+                if (snap != null && snap.status.let { it == EngineStatus.ON_HIGHWAY || it == EngineStatus.REST_STOP }) {
+                    drawTicker(c, l + dp(12f), t + pad, r - dp(12f), b - pad, snap, button = false)
+                }
+            }
+        }
+        published = emptyList()
+    }
+
+    /**
      * タップされた場所の操作（描画と別スレッドから呼んでよい）。
      * ボタンの間・端のすき間なら、いちばん近いボタン（v2.28。小さい画面で、少し外れて押しても効くように）
      */
@@ -366,8 +393,8 @@ class ModeBarRenderer(var density: Float) {
         return if (d < 50) "${what}中 残り${Formats.distance(len)}$delay$trend" else "${Formats.distance(d)}先 $what${Formats.distance(len)}$delay$trend"
     }
 
-    /** 次の施設（注意があればそちらを優先）。タップで 2 画面へ */
-    private fun drawTicker(c: Canvas, l: Float, t: Float, r: Float, b: Float, s: HighwaySnapshot) {
+    /** 次の施設（注意があればそちらを優先）。タップで 2 画面へ（[button] = false なら表示だけ） */
+    private fun drawTicker(c: Canvas, l: Float, t: Float, r: Float, b: Float, s: HighwaySnapshot, button: Boolean = true) {
         val h = b - t
         val cam = s.cameras.firstOrNull()?.takeIf { it.distanceM < 2000 }
         val closure = s.traffic?.events?.firstOrNull { it.second == TrafficKind.CLOSURE && it.first < 50_000 }
@@ -435,7 +462,7 @@ class ModeBarRenderer(var density: Float) {
         }
         // 右端の「›」（タップで 2 画面）
         val chevW = h * 0.36f
-        val textR = r - chevW - h * 0.1f
+        val textR = if (button) r - chevW - h * 0.1f else r
         text.color = cText
         text.textSize = min(h * 0.42f, dp(19f))
         val subW = sub?.let { textN.textSize = min(h * 0.36f, dp(16f)); textN.measureText(it) } ?: 0f
@@ -447,6 +474,7 @@ class ModeBarRenderer(var density: Float) {
             textN.color = cText
             drawTextCentered(c, sub, x, (t + b) / 2, textN, Paint.Align.LEFT)
         }
+        if (!button) return
         stroke.color = cSub
         stroke.strokeWidth = max(1.5f, h * 0.05f)
         stroke.strokeCap = Paint.Cap.ROUND
@@ -458,34 +486,36 @@ class ModeBarRenderer(var density: Float) {
         hits.add(Hit(RectF(l, t, r, b), Target.OPEN_SPLIT))
     }
 
-    /** 再生中の曲と 再生/一時停止。曲名側のタップで 2 画面へ */
-    private fun drawNowPlaying(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
+    /** 再生中の曲と 再生/一時停止。曲名側のタップで 2 画面へ（[button] = false なら、ボタンを描かず表示だけ） */
+    private fun drawNowPlaying(c: Canvas, l: Float, t: Float, r: Float, b: Float, button: Boolean = true) {
         val h = b - t
         // 再生/一時停止（丸いボタン）
         val bs = h
-        val bx = r - bs
-        rect.set(bx, t, r, b)
-        fill.color = col.sel
-        tint(rect)
-        c.drawOval(rect, fill)
-        fill.shader = null
-        fill.color = col.selText
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        val q = bs * 0.2f
-        if (NowPlaying.isPlaying) {
-            val bw = q * 0.62f
-            c.drawRect(cx - q * 0.85f, cy - q, cx - q * 0.85f + bw, cy + q, fill)
-            c.drawRect(cx + q * 0.85f - bw, cy - q, cx + q * 0.85f, cy + q, fill)
-        } else {
-            path.reset()
-            path.moveTo(cx - q * 0.6f, cy - q)
-            path.lineTo(cx - q * 0.6f, cy + q)
-            path.lineTo(cx + q, cy)
-            path.close()
-            c.drawPath(path, fill)
+        val bx = if (button) r - bs else r
+        if (button) {
+            rect.set(bx, t, r, b)
+            fill.color = col.sel
+            tint(rect)
+            c.drawOval(rect, fill)
+            fill.shader = null
+            fill.color = col.selText
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            val q = bs * 0.2f
+            if (NowPlaying.isPlaying) {
+                val bw = q * 0.62f
+                c.drawRect(cx - q * 0.85f, cy - q, cx - q * 0.85f + bw, cy + q, fill)
+                c.drawRect(cx + q * 0.85f - bw, cy - q, cx + q * 0.85f, cy + q, fill)
+            } else {
+                path.reset()
+                path.moveTo(cx - q * 0.6f, cy - q)
+                path.lineTo(cx - q * 0.6f, cy + q)
+                path.lineTo(cx + q, cy)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            hits.add(Hit(RectF(bx - h * 0.15f, t, r, b), Target.PLAY_PAUSE))
         }
-        hits.add(Hit(RectF(bx - h * 0.15f, t, r, b), Target.PLAY_PAUSE))
 
         // ジャケット
         var x = l
@@ -502,8 +532,17 @@ class ModeBarRenderer(var density: Float) {
             textN.textSize = h * 0.5f
             drawTextCentered(c, "♪", rect.centerX(), rect.centerY(), textN, Paint.Align.CENTER)
         }
+        if (!button && NowPlaying.hasInfo && !NowPlaying.isPlaying) {
+            // ボタンの形で再生中か分からないので、一時停止中はジャケットに印を付ける
+            fill.color = 0x99000000.toInt()
+            c.drawRect(rect, fill)
+            fill.color = Color.WHITE
+            val q = h * 0.2f
+            c.drawRect(rect.centerX() - q * 0.85f, rect.centerY() - q, rect.centerX() - q * 0.25f, rect.centerY() + q, fill)
+            c.drawRect(rect.centerX() + q * 0.25f, rect.centerY() - q, rect.centerX() + q * 0.85f, rect.centerY() + q, fill)
+        }
         x += h + h * 0.22f
-        val maxW = bx - h * 0.25f - x
+        val maxW = (if (button) bx - h * 0.25f else r) - x
         if (maxW < dp(40f)) return
         val title = NowPlaying.title.ifEmpty { "曲情報なし" }
         val artist = NowPlaying.artist
@@ -531,7 +570,7 @@ class ModeBarRenderer(var density: Float) {
             marquees[1].text = ""
             drawMarquee(c, 0, line, x, (t + b) / 2, maxW, text, text.textSize * MARQUEE_EM_PER_SEC, now)
         }
-        hits.add(Hit(RectF(l, t, bx - h * 0.15f, b), Target.OPEN_SPLIT))
+        if (button) hits.add(Hit(RectF(l, t, bx - h * 0.15f, b), Target.OPEN_SPLIT))
     }
 
     private val oneLine = StringBuilder(96)

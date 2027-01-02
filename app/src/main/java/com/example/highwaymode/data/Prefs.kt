@@ -180,6 +180,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt(KEY_STRIP_EXTRA, v.coerceIn(0, 2)).apply()
 
     /**
+     * 車の画面の操作ボタン（v2.31。番号は CarButtons）: 0 = 自動（画面のタップが届いたことのある車は画面の下のボタン、ほかは
+     * Android Auto が描く右上のボタン）、1 = いつも右上、2 = いつも画面の下
+     */
+    var carButtons: Int
+        get() = sp.getInt(KEY_CAR_BUTTONS, 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt(KEY_CAR_BUTTONS, v.coerceIn(0, 2)).apply()
+
+    /**
      * 車の画面のタッチの受け取り方（v2.28。開発者向け設定）。0 = 自動（標準。テンプレートに Action.PAN を入れる。タッチできない車で
      * 余計なボタンが出たら外す）、1 = いつも入れる、2 = 入れない（v2.27 までと同じ）
      */
@@ -296,6 +304,7 @@ class Prefs(context: Context) {
         private const val KEY_NAV_BANNER = "nav_banner_music"
         private const val KEY_STRIP_EXTRA = "car_strip_extra"
         private const val KEY_CAR_PAN = "car_pan"
+        private const val KEY_CAR_BUTTONS = "car_buttons"
         private const val KEY_CAR_FPS60 = "car_fps60"
         private const val KEY_FIRST_USE = "first_use_ms"
         private const val KEY_HIGHWAY_TRIPS = "highway_trips"

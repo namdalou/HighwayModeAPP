@@ -24,6 +24,10 @@ enum class DualLayout(val label: String) {
  * @param soloMusic 同じ画面で「音楽だけ」にしたときの音楽の区画（どの構成でも入る。v2.26）。
  *   2 画面のスペアナを、音楽だけのときと同じ本数・段数で描くのに使う（PlayerRenderer.setSoloSize）
  * @param stacked スマホ縦画面の 2 画面（上にハイウェイモード、下に音楽）
+ * @param info 下部バーの無い車の画面（[DualGeometry.carHostButtons]）で、下部バーの左側と同じ情報を表示だけで出す場所（v2.31）。
+ *   「ハイウェイだけ」では再生中の曲（[highway] の左の欄の下か、いちばん下）、高速道路での「音楽だけ」では次の施設など
+ * @param strip いつも出ている、Android Auto の右上のボタンの場所（[DualGeometry.carHostButtons] だけ。v2.31）
+ * @param form ハイウェイモードの区画の並べ方（[DualGeometry.carHostButtons] だけ。null なら、描く側が区画の大きさから決める）
  */
 class DualFrame(
     val layout: DualLayout,
@@ -32,15 +36,24 @@ class DualFrame(
     val bar: Box?,
     val divider: Box?,
     val soloMusic: Box,
-    val stacked: Boolean = false
+    val stacked: Boolean = false,
+    val info: Box? = null,
+    val strip: Box? = null,
+    val form: PanelForm? = null
 ) {
+    /** 区画 [box] の上の部分のうち、右上のボタン（[strip]）と重なる高さ */
+    fun stripOver(box: Box): Float = strip?.let { if (it.l < box.r && it.b > box.t) it.b - box.t else 0f } ?: 0f
+
     /**
      * タップの位置を、いちばん近い区画の中に寄せる（v2.28）。画面の端の余白（表示範囲の外側）を触ったときも、
      * すぐ内側のボタンを押したことにする（下のバーの下・横の余白など）
      */
     fun snapX(x: Float): Float = x.coerceIn(soloMusic.l, soloMusic.r - 1f)
 
-    fun snapY(y: Float): Float = y.coerceIn(0f, (bar ?: soloMusic).b - 1f)
+    fun snapY(y: Float): Float = y.coerceIn(0f, bottom() - 1f)
+
+    /** 描いている所の下端（下部バーの無い車の画面では、いちばん下の区画） */
+    private fun bottom(): Float = bar?.b ?: maxOf(maxOf(soloMusic.b, music?.b ?: 0f), maxOf(highway?.b ?: 0f, info?.b ?: 0f))
 }
 
 /**
@@ -121,6 +134,112 @@ object DualGeometry {
         return arrange(layout, l, r, bot, barH, highwayTop.coerceIn(0f, areaB * 0.25f), density)
     }
 
+    /** 右上のボタンのために空ける高さの上限（画面の高さに対する割合。知らせてきた値がおかしいときに、画面がつぶれないように） */
+    const val HOST_STRIP_MAX = 0.4f
+
+    /** 右上のボタンの幅の見積もりは大きめなので、これだけ掛かっていても重ならないとみなす [dp] */
+    private const val STRIP_SLACK_DP = 10f
+
+    /** 下部バーの無い車の画面で、表示だけの情報（再生中の曲・次の施設）の段の高さ */
+    fun infoHeight(height: Float, density: Float): Float =
+        (height * 0.12f).coerceIn(44f * density, 64f * density).coerceAtMost(height * 0.18f)
+
+    /**
+     * 画面にさわっても届かない車の画面（v2.31）。
+     *
+     * 利用者の報告「画面のボタンをタップしても、下部の 3 つのボタンと再生ボタンなどの全部が反応しない。ほかのアプリでは反応する」
+     * （710×480 の描画面で、タッチを受け取る指定を入れても、タップが 1 回も届かなかった）。Android Auto は、車によっては、
+     * アプリが描いた画面へのタッチをアプリに知らせない。そこで、操作は Android Auto が描く右上のボタンだけで行い
+     * （DualCarScreen の StripKind.HOST）、画面には押せないボタンを描かない:
+     *  - 下部バーは無し（その分、音楽もハイウェイも下端まで使う）
+     *  - 右上のボタンはいつも出ているので、その場所（[DualFrame.strip]）を空ける。空けるのはボタンと重なる所だけで、音楽の区画と
+     *    ハイウェイの左の欄は上端から使う（区画の中でどこを空けるかは、描く側が [DualFrame.strip] から決める）
+     *  - 縦長の画面では、ボタンが横幅の大半を使うので、全部をボタンの下に置く
+     *
+     * @param stripW 右上のボタンの幅 [px]（表示範囲の右端から）
+     * @param stripH 右上のボタンの下端 [px]（画面の上端から）
+     * @param ticker 「音楽だけ」のとき、下に次の施設などの段を出す（高速道路にいる間）
+     */
+    fun carHostButtons(
+        width: Float, height: Float,
+        left: Float, right: Float,
+        layout: DualLayout, density: Float,
+        bottom: Float, stripW: Float, stripH: Float,
+        ticker: Boolean = false
+    ): DualFrame {
+        val valid = left >= 0f && right <= width && right - left >= width * 0.3f
+        val l = if (valid) left else 0f
+        val r = if (valid) right else width
+        val b = if (bottom >= height * 0.6f && bottom <= height) bottom else height
+        val w = r - l
+        val top = stripH.coerceIn(0f, b * HOST_STRIP_MAX)
+        val strip = Box((r - stripW).coerceIn(l, r), 0f, r, top)
+        val infoH = infoHeight(b, density)
+        // 縦長: ボタンが横幅の大半を使うので、全部をボタンの下に
+        val tall = w < b * 0.9f
+        val t = if (tall) top else 0f
+        // 音楽だけの画面（横長なら、右上の隅だけを空ける）
+        val solo = Box(l, t, r, if (ticker) b - infoH else b)
+        return when (layout) {
+            DualLayout.MUSIC ->
+                DualFrame(layout, solo, null, null, null, solo, info = if (ticker) Box(l, solo.b, r, b) else null, strip = strip)
+            DualLayout.HIGHWAY -> {
+                val form = PanelForm.choose(w, b - top, density, PanelForm.CAR_MIN_ROW_DP, false)
+                if (!tall && form == PanelForm.WIDE) {
+                    val hw = Box(l, wideTop(l, r, b, strip, density), r, b)
+                    // 再生中の曲は、左の欄（走行中の情報）の下に、欄の幅で
+                    val pad = PanelForm.pad(hw.h, density)
+                    val info = Box(l + pad, b - pad - infoH, l + pad + PanelForm.infoWidth(w - 2 * pad, density), b - pad)
+                    DualFrame(layout, null, hw, null, null, solo, info = info, strip = strip, form = form)
+                } else {
+                    // いちばん下に横いっぱい
+                    val under = PanelForm.choose(w, b - infoH - top, density, PanelForm.CAR_MIN_ROW_DP, false)
+                    DualFrame(
+                        layout, null, Box(l, t, r, b - infoH), null, null, solo, info = Box(l, b - infoH, r, b), strip = strip,
+                        form = if (under == PanelForm.WIDE) PanelForm.MEDIUM else under
+                    )
+                }
+            }
+            DualLayout.SPLIT -> {
+                val div = dividerWidth(density)
+                if (tall) {
+                    // 上にハイウェイモード、下に Spectrum（[car] と同じ分け方）
+                    val my = b - (w * LANDSCAPE_H_PER_W).coerceIn(b * 0.30f, b * 0.45f)
+                    DualFrame(
+                        layout,
+                        music = Box(l, my, r, b), highway = Box(l, t, r, my - div), bar = null,
+                        divider = Box(l, my - div, r, my), soloMusic = solo, stacked = true, strip = strip,
+                        form = PanelForm.choose(w, my - div - t, density, PanelForm.CAR_MIN_ROW_DP, false)
+                    )
+                } else {
+                    val mx = l + splitMusicWidth(w)
+                    val hl = mx + div
+                    val form = PanelForm.choose(r - hl, b - top, density, PanelForm.CAR_MIN_ROW_DP, false)
+                    DualFrame(
+                        layout,
+                        // ボタンが音楽の側まで掛かる（密度の高い小さい画面）ときは、音楽もボタンの下から
+                        music = Box(l, if (strip.l < mx) top else 0f, mx, b),
+                        highway = Box(hl, if (form == PanelForm.WIDE) wideTop(hl, r, b, strip, density) else 0f, r, b), bar = null,
+                        divider = Box(mx, 0f, hl, b), soloMusic = solo, strip = strip, form = form
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 横に長い並び（[PanelForm.WIDE]）にする区画の上端。左の欄（走行中の情報）は右上のボタン [strip] と重ならないので、画面の上端から使う。
+     * 幅の狭い画面で左の欄まで掛かるときは、ボタンの下から
+     */
+    private fun wideTop(l: Float, r: Float, b: Float, strip: Box, density: Float): Float {
+        val pad = PanelForm.pad(b, density)
+        val infoR = l + pad + PanelForm.infoWidth(r - l - 2 * pad, density)
+        return if (strip.l < infoR - STRIP_SLACK_DP * density) strip.b else 0f
+    }
+
+    /** 左右の 2 画面の、左側（Spectrum）の幅 */
+    private fun splitMusicWidth(w: Float): Float = (w * SPLIT_MUSIC_FRACTION).coerceIn(w * SPLIT_MIN, w * SPLIT_MAX)
+
     /**
      * スマホの画面（下部バーは常に表示）。
      * 横画面は車と同じ左右の 2 画面（下部バーはハイウェイモード側の下だけ。v2.18）。
@@ -158,7 +277,7 @@ object DualGeometry {
             DualLayout.HIGHWAY -> DualFrame(layout, null, Box(l, hwTop, r, areaB), if (barH > 0f) Box(l, areaB, r, bottom) else null, null, solo)
             DualLayout.SPLIT -> {
                 val w = r - l
-                val musicW = (w * SPLIT_MUSIC_FRACTION).coerceIn(w * SPLIT_MIN, w * SPLIT_MAX)
+                val musicW = splitMusicWidth(w)
                 val div = dividerWidth(density)
                 val mx = l + musicW
                 // 下部バーはハイウェイモード側の下だけ。Spectrum 側（と区切り線）は下端まで（v2.18）
