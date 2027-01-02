@@ -42,7 +42,7 @@ object Formats {
     /** オービスまでの距離「1.2km先」「約1.2km先」「この付近」 */
     fun cameraAhead(f: FacilityView): String = distanceOf(f).let { if (it == AROUND_HERE) it else it + "先" }
 
-    fun round100(m: Double): Double = (m / 100.0).roundToInt() * 100.0
+    fun round100(m: Double): Double = (m / 100.0).roundToInt().coerceAtLeast(1) * 100.0
 
     private const val AROUND_HERE = "この付近"
 

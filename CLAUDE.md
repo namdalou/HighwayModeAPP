@@ -7,7 +7,7 @@
 - Android アプリ「Spectrum ハイウェイ」。スマホと Android Auto（車の画面）に対応。
 - 音楽プレーヤー表示とスペクトラムアナライザーの **Spectrum** と、高速道路の前方の IC / JCT / SA / PA までの距離・到着予定時刻を出す **ハイウェイモード** を 1 つにしたもの。
 - 高速道路の外では Spectrum を全画面表示。高速道路に入ると自動で 2 画面（左 Spectrum : 右ハイウェイ = 4 : 5）。
-- 現在の版は **v2.29.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
+- 現在の版は **v2.30.0**（`app/build.gradle.kts` の `versionName`）。v2.0 以降の変更点は README の「今回の更新」「v2.x の更新」の表を参照。
 
 ## 利用者について
 
@@ -22,9 +22,10 @@
 
 | モジュール | 内容 |
 |---|---|
-| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方（`dual/CarTouch`。v2.28）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の道路の流れ（`traffic/TomTomFlowTiles`・`TomTomFlowSegments`、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くだけ残す `traffic/RouteCorridor`。v2.23）。**JVM 上でテストできる** |
-| `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`、テーマごとの色 `ThemeColors`（v2.29））と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`ui/AppTheme`・`ui/HighwayColors`・`ui/SheetDrawable`（スマホの画面のテーマと色。v2.29）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）・`nav/PromptWatch`（ナビの音声案内が流れたことの検知。v2.29）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`car/CarTheme`（車の画面のテーマ。v2.29）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
-| `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール |
+| `:core` | Android に依存しない演算（純粋な Kotlin/JVM）。地図データ（HWDB）、道路グラフ、マップマッチング、前方経路（カーナビの案内に合わせる `route/NavGuide`、ナビの通知の文字の読み取りと案内かどうかの判定 `route/NavText`。v2.16、案内地点を過ぎたあとの道なりの表示 `route/NavFollow`。v2.24、通知の移り変わりから帯に出す案内を決める `route/NavSession`。v2.29）、到着予測、渋滞、オービス、エンジン統合（`HighwayEngine`）、GPS の測位が途切れたかの判定（`engine/GpsReception`。v2.24）、GPS も車速信号も無いときの車速の推定（`speed/InertialSpeed`。v2.27）、電池の節約の判定（`PowerPolicy`）、Android Auto の切断後に常駐を止める判定（`engine/DisconnectPolicy`）、画面の切替判定と区画割り（`dual/HighwayPresence`, `dual/DualGeometry`）、ハイウェイ側の並べ方（`dual/PanelForm`。v2.28）、車の画面のタッチの受け取り方（`dual/CarTouch`。v2.28）、画面のテーマの決め方（`dual/ThemeChoice`。v2.29）、スペアナの解析（`audio/WaveStitcher`・`BandAnalyzer`・`SpectrumMapper`。v2.15。高さと曲の音量は v2.16 で作り直し）、スペアナの色「グラデーション」の色の輪（`color/ColorFlow`。v2.26）、ライトテーマで見やすい濃さに直す色の作り方（`color/LightTones`。v2.29）、主要バイパスの判定（`graph/BypassClassifier`）、地図データの中身の比べ方と前の版からの差分ファイル（`hwdb/HwdbDiff`・`hwdb/HwdbPatch`。v2.25）、設定の書き出し・読み込みのファイルの形（`backup/SettingsArchive`。v2.19）、TomTom の渋滞情報（`traffic/TomTomTiles`。v2.30、ベクトルタイルの読み取り `traffic/VectorTile`、経路の近くの進む向きの線だけ残す `traffic/RouteCorridor`）、地図データに入れるオービスのまとめ方（`camera/CameraCatalog`。v2.30）。**JVM 上でテストできる** |
+| `:app` | Android アプリ。`com.example.spectrum`（Spectrum：音声解析 `SpectrumEngine`、音声の自動探索 `SessionProber`、描画 `PlayerRenderer` / `PlayerView`、スペアナの表示の種類ごとの描画 `SpectrumPainter`、昔のカーオーディオの 3 つの表示 `CarAudioPainter`、ジャケットの色 `ArtPalette`、見た目の設定 `SpectrumStyle`、通知の受け渡し `NotificationHooks`、音楽の画面に出すカーナビの案内 `Guidance`、テーマごとの色 `ThemeColors`（v2.29））と `com.example.highwaymode`（スマホ画面、常駐サービス、`engine/EngineHost`、`car/DualCarScreen`（Android Auto）、`ui/PanelRenderer`（ハイウェイ側の描画）、`ui/SettingsActivity`（設定画面）・`ui/DevSettingsActivity`（開発者向け設定）・`ui/SpectrumPickers`（スペアナの見本・選ぶ画面）、`ui/AppTheme`・`ui/HighwayColors`・`ui/SheetDrawable`（スマホの画面のテーマと色。v2.29）、`ui/TrafficText`（渋滞情報の状態の言い方。v2.30）、`nav/NavNotifications`（ナビのアプリ（Google マップなど）の通知の読み取り）・`nav/PromptWatch`（ナビの音声案内が流れたことの検知。v2.29）、`car/CarTemplates`（車の画面の決まりと共通の部品）、`car/CarTheme`（車の画面のテーマ。v2.29）、`CarAutoStop`（切断後に常駐を止める）、`CrashLog`・`HighwayApp`（不具合の記録・起動時の準備。v2.21）） |
+| `:datatool` | PC・CI 用の地図データ（HWDB）作成ツール。オービスのまわりの道路・取締りの向きを調べる `CameraRefsLoader`（v2.30） |
+| `data/` | オービスの 2 つの一覧（v2.30）：`orbis.csv`（OpenStreetMap にまだ無いもの）・`orbis-osm.csv`（OpenStreetMap にある、撤去されたもの・半固定式のもの） |
 
 ファイル構成の詳細は README の「ファイル構成」。
 
@@ -135,13 +136,34 @@
   - **v2.18（下部バーをハイウェイ側だけにして音楽側が高くなった）**：案内を出すときは、`vh` が 480 未満なら縦長でも `splitWideGuide` を使う（縦長の並びに 2 行の帯と 3 行の文字を足すとスペアナが約 105 しか残らない。利用者の車の `vh` 429 で `splitWideGuide` なら帯 75（2 行）・ジャケット 195・スペアナ 183）。`splitWideGuide` は `vh` 380〜440 で `k` = 0〜1 として、帯（15.5% → 18%、上限 60 → 80）・文字（22・17 → 24・18.5）・操作ボタン・ジャケットの上限（170 → 200）を大きくする（`vh` 380 未満は v2.17.1 と同じ）。メーターの縦の並び（ジャケットの下にメーター 2 つ）は中段の高さ 260 以上から（v2.17.1 は 230。利用者の車の 235 では、左にジャケット・右にメーター 2 つの方が大きい）。
   - アナログメーター（`SpectrumStyle.isMeter`）は重ねない（v2.16 までの並び。案内の帯の扱いだけ新しい）。
   - 案内の有無・メーターかどうかで 4 通りの配置を `splitCaches` に持つ。全画面（`landscapeLayout`・`portraitLayout`）は今までどおり、スペアナの区画の上を帯にする（`guideSplit`）。
-- **渋滞情報（v2.23 で見直し）**：利用者の報告「TomTom の設定で渋滞区間をいくつか通過したが、どれも渋滞表示が無かった（案内板には何 km も手前から出ていた）。減速したときに赤が出た」（赤は自車の速さからの推定）。原因は ①TomTom の「事故・渋滞の一覧」（Incident Details v5）しか使っておらず、流れ（速さ）を見ていなかった、②道路への照合の許容 18m が厳しかった、③JCT で路線が変わっても次の取得まで取り直さなかった。いまは:
-  - `TomTomTrafficProvider`（`core/traffic/Providers.kt`）が 2 つを組み合わせる。一覧（無料枠 月 2,500 回）は `INCIDENT_REUSE_MS`（4.5 分）の間は前回の結果（全件を覚えておき、問い合わせのたびに経路の近く 150m で絞る）を使い回す（3 分ごとの取得では 1 回おき。前回の範囲（bbox）にいまの経路の先 60km が入っているときだけ）。取得できなければ 15 分まで前回の結果。流れは `TomTomFlowTiles`：前方 `DEFAULT_FLOW_RANGE_M`（40km。通信量を抑える設定で 25km）にかかる z12 のタイル（約 8km 四方、6〜10 枚、上限 20）を `https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.pbf`（`roadTypes=[0,1,2,3]`・`tags=[...]` つき。400 なら付けずに読み直し）で読み、`traffic_level`（0〜1。1.5 を超えたら km/h とみなして 80 で割る）が 0.45 未満を JAM、0.7 未満を SLOW、0.9 未満を FLOW（到着予定だけ）、経路から 60m 以内の線だけ残す（`RouteCorridor`）。`road_closure` の線は使わない（通行止めは一覧の方）。タイルが 401/403/429 なら 30 分（`TILE_BLOCK_MS`）は `TomTomFlowSegments`（Flow Segment Data。前方 30km の決まった 9 地点、confidence 0.5 未満は使わない）に切り替える。どちらか片方だけ取れたら取れた分を使い、`TrafficData.warning` → `trafficMessage`（「渋滞情報: 道路の流れを取得できません（HTTP 403）」など）。**タイルの属性の名前・値の意味（traffic_level・road_closure）は TomTom の資料による想定で、実物では未確認**。開発者向け設定の「渋滞情報（確認用）」に、タイルの枚数・線の数・値の範囲・（値が無いときは）層と属性の名前が出るので、報告があればそれで直す。無料枠は資料によって食い違う（タイル 月 200K と 2.5K の両方の記述があった）。
-  - 照合（`TrafficMapper.annotate`）：許容 `MATCH_DIST_M` 25m。TomTom は順向きと逆向き（分離された車線だけ）の両方で照合し、両方載るときは「逆向きの中央値の距離が順向きの半分未満で 5m 以上近い」ときだけ逆向き（線が実際に重なっている車線）。`EdgeTraffic.matched` は、どこかの車線に載った情報。
-  - 表示：`TrafficKind.SLOW` は「混雑」（橙）。`FacilityView.slowBeforeM`（混雑の長さ）と `jamBeforeM`（渋滞だけ）を分けた。`TrafficView.nextJamSlowOnly`（次の渋滞の範囲に JAM が無い）なら、パネル・下のバー・音声案内（1km 以上のときだけ）で「混雑」。`TrafficView.events` は事故・工事などだけ（v2.23 から渋滞は入れない。流れの細かい区間で事故が押し出されないように）。
-  - 確認用：`TrafficData.notes`（取得元ごとの件数）＋エンジンの `matchDiag`（一覧の渋滞・事故、流れの渋滞・やや遅い区間ごとに「進む車線に／ほかの車線や道路／道路と合わない」）＋`aheadDiag`（前方の渋滞・混雑 6 件）を `TrafficView.diag` に入れ、開発者向け設定の「渋滞情報（確認用）」（コピー・今すぐ取得）で見る。
-  - `TrafficUpdater`：取得元の部品を使い回す（`cachedProvider`。TomTom の一覧の使い回しのため）。前回の取得から 60 秒たっていて、30 秒ごとに、いまの前方経路の先 5km が前回の問い合わせの経路から 150m 以上離れていたら取り直す（`leftQueriedRoute`）。
-  - テストは `TomTomFlowTest`（タイルはテストの中で仕様どおりに作る）。
+- **渋滞情報（v2.30 で TomTom の取得先を替えた）**：利用者の報告「TomTom を設定していて、定期的に取得しているような表示は出るが、渋滞情報が反映されているのを見たことがない。本当に取得できているのか」。原因は、v2.29 まで使っていた TomTom Maps の Traffic API（`/traffic/services/5`・`/traffic/map/4`）の[対応国の表](https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/product-information/market-coverage)に**日本が無い**こと。エラーにならず HTTP 200 と空の結果が返るので、「取得済・渋滞なし」と出続けていた（2027-01-01 に、利用者のキーで新旧の両方に問い合わせて確かめた。同じ範囲で、前の一覧は 0 件・新しい方は 95 件）。v2.23 の見直し（流れのタイル・照合の許容）は、相手が空だったので何も効いていなかった。いまは:
+  - **Orbis Maps の Traffic API v2**（2026-06 公開。[対応国の表](https://docs.tomtom.com/traffic-api/documentation/tomtom-orbis-maps/v2/product-information/market-coverage)に日本がある。キーは今までのものが使える）のベクトルタイル 2 種類を `core/traffic/TomTomTiles` で読む：`https://api.tomtom.com/maps/orbis/traffic/flow/vector/tile/{z}/{x}/{y}`（道路の流れ）・`…/incidents/vector/tile/…`（事故・規制）。ヘッダーは `TomTom-Api-Key`・`TomTom-Api-Version: 2`（**キーを URL に入れない**）。欲しいものは `attributes=tags(...)`・`roadCategories(motorway,motorway_link,trunk,trunk_link)` で選ぶ。z11（約 16km 四方）で、前方経路にかかる分だけ（100km で 8〜11 枚、60km で 5〜8 枚 × 2 種類。上限 `MAX_TILES` 16）。1 枚ずつ続けて読み（同じ接続を使い回す `Http` の `keepAlive`）、`TIME_BUDGET_MS`（40 秒）で打ち切り、`CACHE_MS`（100 秒）の間は読んだものを使い回す。**送るのはタイルの番号とキーだけで、座標は送らない**（PRIVACY.md・PLAY_CONSOLE.md もその書き方）。
+  - 使わないもの：Incident Details（無料枠 月 2,500 回。タイルは月 200,000 枚なので、タイルの方だけで足りる）、Flow Segment Data（Orbis には無い）。
+  - 読み方：流れの線は `relative_speed`（0〜1）が `JAM_BELOW` 0.45 未満で渋滞、`SLOW_BELOW` 0.7 未満で混雑、`SMOOTH_FROM` 0.9 以上は順調（**順調な区間も「情報がある」印として残す**）。速い道路（自由流 `FAST_ROAD_KMH` 75km/h 以上）では `JAM_KMH` 40km/h 以下も渋滞。渋滞は流れの方から、事故・規制は規制のタイルの方から取り、流れが読めなかったタイルだけ、規制の方の渋滞も使う。キーで使えない（401・403）・上限（429）は、残りを読まずに止める。
+  - **向き**：線は車線の向きごとに別れていて、走る順に並んでいる（実際の応答と OpenStreetMap の差は 1m 前後）。`RouteCorridor.lineNear` は、経路から 60m 以内で向きの差が 60° 以内の所だけ残す。逆向きの照合（v2.23）はやめた。
+  - **道路の種類**（`RoadKind`・`TrafficMapper.fit`）：都市高速の真下の国道のように、線がほとんど重なっていて向きも同じ道路があるので、高速・一般道・ランプの種類の合う車線に載せる。合わない線は 10m 遠いとみなし（`KIND_PENALTY_M`）、6m 以内（`KIND_MAX_M`）で重なっていて、ほかに情報の無い区間の**速さにだけ**使う。通行止め・事故には使わない（伊勢湾岸道の真下の国道 302 号の通行止めを取り違えないように）。
+  - 照合（`TrafficMapper.annotate`）の許容は `MATCH_DIST_M` 25m（v2.23 から）。計算が重いときに位置の計算を止めないよう、`TrafficUpdater`・`EngineHost` が自分のスレッドで済ませてからエンジンに渡す（`setTraffic(data, ready)`・`setGraph(graph, ready)`）。
+  - **「渋滞なし」と「情報なし」を分ける**：`TrafficView.coveredAheadM`（前方のどこまで情報が続いているか。`COVER_GAP_M` 2km までの切れ目はつなぐ）が 1km 以上のときだけ「この先98km 渋滞なし（2分前）」、それより短ければ「この先の渋滞情報なし（TomTom 2分前）」（`ui/TrafficText`。画面・設定・動作状態で共用）。**取得できたことだけを見て「渋滞なし」と言わない**。取得から 30 分たった情報は数えない。
+  - 渋滞のまとめ（`JamModel`）：200m（`MIN_JAM_M`）より短い渋滞・500m（`MIN_SLOW_M`）より短い混雑は「次の渋滞」に数えない。通行止めの先の到着予定は、通れたときの時刻。
+  - 表示：`TrafficKind.SLOW` は「混雑」（橙）。`FacilityView.slowBeforeM`（混雑の長さ）と `jamBeforeM`（渋滞だけ）を分けた。`TrafficView.nextJamSlowOnly`（次の渋滞の範囲に JAM が無い）なら、パネル・下のバー・音声案内（1km 以上のときだけ）で「混雑」。`TrafficView.events` は事故・工事などだけ（v2.23 から渋滞は入れない）。
+  - 取得の間隔は変えていない（3 分ごと。電池の指示のため）。`TrafficUpdater` は取得元の部品を使い回し（`cachedProvider`）、前回の取得から 60 秒たっていて、いまの前方経路の先 5km が前回の問い合わせの経路から 150m 以上離れていたら取り直す（`leftQueriedRoute`）。
+  - 設定の「キーを確かめる」（`SettingsDialogs.testKey`）：東名高速 下り 横浜町田IC 付近の 2km を、アプリと同じ方法で読み、**いまの速さが届いたか**まで見る（v2.29 までは、空の応答でも「使えます」と出していた）。
+  - 確認用：開発者向け設定の「渋滞情報（確認用）」（コピー・今すぐ取得）。取得の記録（`TrafficData.notes`：タイルの枚数・線の数・速さの範囲・読めなかった理由）、道路との照合（`matchDiag`：渋滞・混雑・流れ・事故ごとに「進む車線に／ほかの車線や道路／道路と合わない」）、前方の渋滞 6 件（`aheadDiag`）、情報のある範囲。**渋滞が出ないと言われたら、まずこのコピーをもらう**。
+  - 確かめ方：利用者に、キーを安全な入力欄（`request_credential`。ホスト `api.tomtom.com`・ヘッダー `TomTom-Api-Key`）で保存してもらい（値は Claude には見えない。通信のときに自動で足される）、2027-01-01 の夜の実際のタイルで、東名・中央道・新名神・首都高・阪神高速の走行を再現した（東名 上りの混雑 4.7km、新名神の渋滞 11km・約 9 分の遅れなど。結果は README の「今回の更新（v2.30）」）。**保存したタイルは TomTom のものなのでリポジトリに入れない**。問い合わせは利用者の無料枠を使うので、試験は保存した応答で行う。
+  - HERE は対応国の表で日本の流れに印がある（事故・規制は読み取れなかった。未確認）。Google は変えていない。
+  - テストは `TomTomTilesTest`（タイルはテストの中で仕様どおりに作る）・`JamEtaTest`。
+- **オービス（v2.30 で作り直し。`core/camera/CameraCatalog`）**：利用者の報告「実際にオービスがあるのに出なかったり、位置がずれていたりする。取得し直して正しい情報に。地図データの更新に合わせてオービスも更新して」。v2.29 までの中身は OpenStreetMap の `highway=speed_camera` だけで、調べると、197 件のうち 101 件は一般道のもの（アプリの道路に付かない）、残り 96 件のうち 17 件は撤去済み・5 件は同じものの 2 つ目・6 件は横の一般道のものが高速道路に付いていた。高速道路のオービスの多くは登録されていなかった。いまは、地図データの作成（`datatool osm`）のときに次の 3 つをまとめる（`CameraCatalog.merge`）:
+  - ① **OpenStreetMap**（毎週の元データから取り直す）。まわりの道路（`--camera-refs`。一般道も含む）を見て、地図に無い道路の上のものは入れない。同じ向きの車線に 60m 以内で並ぶものは 1 つに。
+  - ② **補う一覧 `data/orbis.csv`**（136 か所）。報道・公開された情報で「路線・向き・キロポスト」が分かっているもの。位置は、その路線の IC・JCT のキロポストと地図の道路の形から**計算した**もので、「誤差」（200〜500m）を付ける。OpenStreetMap に同じものが登録されたら、そちらの位置を使う。
+  - ③ **OpenStreetMap の直し `data/orbis-osm.csv`**（20 行。撤去されたもの 17・種類などの直し 3）。
+  - 結果（2026-12-27 の元データ）: 204 か所（うち半固定式 50）＝ OpenStreetMap 68 ＋ 補い 136。警察庁の資料（令和 6 年）では、高速道路などの取締機は約 200 台。
+  - **ほかの地図・アプリ・サイトの位置のデータを写さない**。オービスガイドは[利用規約](https://orbis-guide.com/terms/)で転用を禁じている。HOODRIDEZ・ユピテル・ケンウッド・ゼンリンなどの取締機データも使わない。使うのは、報道・公開された記事などに書かれた事実（路線・向き・キロポスト・撤去）だけで、1 行ごとに「出典」を書く。警察は設置場所を公表していないので、全部は分からない。
+  - 1 つのオービスは 1 つの車線に付ける。作成のときに車の進む方位（タグ `hwm:bearing`）を決めておき、端末（`FacilityExtractor`）はその向きのいちばん近い車線に付けるだけ。ほかのタグは `hwm:kind`（`semi` = 半固定式）・`hwm:acc`（誤差 m。30 以下なら付けない）・`hwm:checked`（確かめた年月）。どれも `TileCodec.NODE_KEYS` にあり、前の版のアプリは読み飛ばす。OpenStreetMap の `direction` の数字は**機械の向き**（車の進む方位は +180°。全国の 11 か所すべてで確かめた）。補った分のノード番号は `ID_BASE`（8e12）＋「番号」の CRC32 なので、**「番号」の列は直さない**（「表示しない」の記録・差分が番号で決まるため）。
+  - 一覧を直すとき: 行を足す・直す → `CameraCatalogTest`（リポジトリの 2 つの一覧も読む）→ 作業用のブランチで build-hwdb を mode=check → main へ。書き方の間違いは、行の番号を出して失敗にする（公開中のデータはそのまま）。車線が見つからない行・要らなくなった直しの行は、実行結果の「オービス」に ※ で出る。README の「補う一覧の直し方」。位置を計算した道具（`sup30`）は作業用フォルダのもので、リポジトリには入れていない。
+  - 表示：おおよその位置のもの（`FacilityView.positionErrorM`）は「約1.2km」（100m 単位。`Formats.distanceOf`）、誤差の範囲に入ったら「この付近」。計算上の位置を過ぎても、誤差の分だけ走るまでは残す（`HighwayEngine.keepPassingCamera`）。音声は誤差の分だけ早く「およそ1キロ先」など（`CameraAnnouncer`）。半固定式は「半固定式の速度取締機の設置場所」（機械が無いこともある）。
+  - 直せるように: その場所で登録すると、400m（または誤差 + 100m）以内の地図データのオービスを、登録した位置に置き換える（`RouteAhead.addCamera`。制限速度・種類は引き継ぐ）。施設の詳細の「表示しない」で、撤去されたものなどを消せる（`Prefs.hiddenCameras`。設定の「オービス」で元に戻す。バックアップ・書き出しに入る）。
+  - 設定の「地図データのオービス」に、数と半固定式の数（HWDB のメタ情報 `cameras`・`semiCameras`）。地図データの更新のお知らせに「オービス: 追加 ○・削除 ○・修正 ○（いま ○ か所）」（`HwdbDiff.notice`）。
+  - オンライン（Overpass）で取った地図・v2.29 までの地図データには方位のタグが無いので、前と同じ付け方（道路の上のノードはその車線、横のものは左側の車線）。
 - **Google マップのナビ連携（v2.5）**：`MediaListenerService`（通知へのアクセス）が受け取った通知を `NotificationHooks` で `nav/NavNotifications` へ渡し、Google マップの「実行中」の通知から文字（extras と独自の表示 RemoteViews を組み立てた文字）を集めて `NavText.parse` で距離と案内の文にします（1.5 秒にまとめて読む。読み取り待ちは通知ごとに最新の 1 件）。
   - **案内中だけ・ほかのナビアプリ（v2.16）**：利用者の報告「Android Auto につなぐと、案内を始めていないのに『Google マップは運転モード』の帯が出る」。`NavText`（v2.16 から `:core` の `route/`）が案内かどうか（`Parsed.guidance`）も決める：案内地点までの距離が読めれば案内（題名・距離だけの部品・距離で始まる部品「300m先 …」）。読めなければ、曲がる方向・出口・分岐・方面・○○IC/JCT などの言葉（`MANEUVER`・`ROAD_POINT`）があり、案内を始めていないときの言葉（`NOT_GUIDANCE`：運転モード・ナビを開始・ダウンロード・位置情報を共有 など）が無いときだけ案内。案内でない通知は使わず、案内中だった通知（`activeKey`）が案内でなくなったら `CLEAR_AFTER_MS` 6 秒で消す。読む通知は、`NavNotifications.APPS`（Google マップ・Google マップ Go・Yahoo!カーナビ `jp.co.yahoo.android.apps.navi`・moviLink `jp.co.toyotaconnected.tlbsapp`・カーナビタイム `com.navitime.local.carnavitime`・ドライブサポーター `com.navitime.local.navitimedrive`・トラックカーナビ・COCCHi `jp.pioneer.cocchi.android`・Yahoo!マップ・Waze）か、通知の種類が `CATEGORY_NAVIGATION` の「実行中」の通知（このアプリ自身の通知は除く）。案内中のアプリの通知が `KEEP_ACTIVE_MS` 15 秒以内に更新されていれば、ほかのアプリの案内には切り替えない。帯・施設の詳細・設定の状態にはアプリの名前（`Guidance.source`・`NavView.source`）を出し、帯のタップはそのアプリを開く。**Google マップ以外のアプリが案内中にどんな通知を出すかは未確認**（パッケージ名は Web の情報で確かめただけ）。開発者向け設定の「ナビアプリの連携（確認用）」に、アプリの名前・判定（案内として扱ったか・理由）が出るので、報告があればそのコピーで `NavText` の言葉を直す。
   - `EngineHost.setNavInstruction` → `HighwayEngine.setNavInstruction`。案内の文が変わったら前方経路を作り直し、`buildRoute` で `NavGuide.plan`（JCT の乗り換え先を `NavForkChooser` で選び直す）→ `NavGuide.match`（降りる IC）。降りる IC より先の施設は一覧に出しません。結果は `FacilityView.navExit` / `navNote` と `HighwaySnapshot.nav`（`NavView`）。
@@ -235,11 +257,12 @@
 
 ## ビルドとテスト
 
-- テスト：`./gradlew :core:test`（JVM のみ。v2.29.0 時点で 188 件すべて成功）。
+- テスト：`./gradlew :core:test`（JVM のみ。v2.30.0 時点で 212 件すべて成功）。
 - アプリ：`./gradlew :app:assembleRelease`（Android SDK が必要）。CI（`.github/workflows/build-app.yml`）は `:core:test :app:assembleRelease`（署名鍵があれば `:app:bundleRelease` も）を実行します。
 - 地図データ：`.github/workflows/build-data.yml`（build-hwdb）が毎週作って `hwdb-latest` リリースに公開します。build-app はそれを同梱します。
   - **地図データの公開（v2.25）**：利用者の指示「作成は毎週今と同じタイミング。作成後に今のデータとの差分を確かめ、差分が無ければ更新・配布しない。差分があるときだけ更新・配布する。ほかに地図データの更新で直す・足すべきことがあれば足す」。いまの手順（`build-data.yml`）:
     - 作る（cron `17 18 * * 0` は変えていない。実際に始まるのは GitHub の混み具合で 4〜6 時間遅れることがあった）→ `datatool osm --meta osmTimestamp=<元データの時点>`（`osmium fileinfo -g header.option.osmosis_replication_timestamp`）→ 公開中の目録（`hwdb-latest/hwdb-manifest.json`）と、それが指す `japan-highways.hwdb` を取る（目録が 404 なら初めての公開。取れないときは比べられないので失敗にする）→ `datatool diff`（`--env` の `DIFF_IDENTICAL`・`DIFF_DROP`・`DIFF_SOURCE_OLDER` などで決める）。
+    - オービス（v2.30）: 元データから `osmium tags-filter … n/highway=speed_camera r/type=enforcement` → `osmium getparents --add-self` で、オービスの乗っている道路（一般道も）と取締りの向きを `cameras.osm.gz` に取り出し、`datatool osm --orbis data/orbis.csv --orbis-osm data/orbis-osm.csv --camera-refs cameras.osm.gz --camera-report work/cameras.txt`。まとめ・直した方がよい行（※）は Summary の「オービス」。一覧だけを直したときも、中身が変わるので次の実行で公開される。`scripts/build-hwdb.sh` も同じ。
     - 決まり: main 以外のブランチ・mode=check → 公開しない／mode=force → 公開／中身が同じ → 公開しない（成功）／元データの時点が公開中より古い → 公開しない（成功）／大きく減った（`HwdbDiff.MAX_DROP`：道路・出口分岐 2%、料金所・区域 3%、オービス・設備 10%、データのある区画 `MAX_TILE_DROP` 1%）→ 公開せず、定期実行・auto なら**実行を失敗**にして知らせる（`FAIL_BLOCKED`。確かめて問題なければ mode=force）。
     - 公開するとき: `datatool rebase`（中身が公開中と同じタイルは公開中のバイト列をそのまま使う）→ 公開中の版と最近 6 版（`PATCH_BASES`。リリースの一覧の `published_at` の新しい順）の `japan-highways.hwdb` を取って `datatool patch`（全体の 70% より大きい差分は作らない）→ `datatool manifest --patch … --changes-file <お知らせ>` → データ同梱の APK・AAB（公開するときだけ作る）→ リリース `hwdb-<YYYYMMDD>`（JST の日付。同じ日の 2 回目は `hwdb-<dataVersion>`。**前のリリースは消さない**: 差分ファイルの元に使う）を作ってから、目録を `hwdb-latest` に上げる（`--clobber`）。実行結果の Summary に判断・理由・お知らせ・差分ファイルの大きさ・変更の記録。公開しなかったが変わったとき・check のときは Artifacts `hwdb-check-<版>`。
     - 中身の比べ方（`core/hwdb/HwdbDiff`）: 道路（ウェイ ID）・出口分岐・料金所・オービス（ノード ID）・区域・設備（キー）ごとに、座標（1e-7 度）・タグ（アプリが使うものだけ、並べ替えて）から SHA-256 の先頭 8 バイトの指紋を作って比べる。タイルの指紋は要素の指紋を並べ替えたもの（`tileFingerprint`。不完全なタイルかどうかも入れる）。**`TileCodec` に新しい項目を足したら指紋にも入れる**（入れないと、その項目だけの変更を「同じ」とみなして公開しない）。お知らせ（`notice`）は、変わった地方（全部なら「全国」）・新しい IC/JCT/料金所・新しい SA/PA/道の駅・名前の変わったところ・消えたところ（各 3 か所まで）。同じ種類・同じ名前（空白は無視）の地点が反対側の版の `SAME_PLACE_M`（3km）以内にあるもの（`Named.redrawn`。OSM で描き直すと ID が変わり、同じ IC が追加と削除の両方になる）と、SA・PA・道の駅らしくない名前の区域（`isRestAreaName`。「新倉山菖蒲群生地」など）は出さない（記録には「※同じ名前の地点が近くにある（描き直し）」つきで出る）。
@@ -282,9 +305,15 @@
 - 改行コードは `.gitattributes` で LF に統一しています（`*.bat` / `*.cmd` だけ CRLF）。
 - 新しい権限を追加したり、取得するデータを変えたりしたら、`docs/PRIVACY.md` も更新してください。
 
-## 実機で未確認の点（v2.29.0 時点）
+## 実機で未確認の点（v2.30.0 時点）
 
 利用者の実機での確認待ちです。報告があればここから調べてください。
+
+v2.30 で入れたもの:
+
+- 渋滞情報: 更新したら、設定の「キーを確かめる」で東名高速のいまの速さが出るか。走行中に、案内板・JARTIC と同じあたりに渋滞が出るか（時刻・範囲は少し違ってよい）。「この先○km 渋滞なし」の長さが前方の経路に合うか、「この先の渋滞情報なし」がずっと出る道路が無いか（あれば路線を聞き、「渋滞情報（確認用）」のコピーをもらう）。混雑（橙）が多すぎないか。都市高速で真下の国道の渋滞を拾っていないか。1 時間の使用量（200〜400 枚・2〜3 MB の見積もり）。
+- オービス: いつも通る場所の位置（補った 136 か所は計算した位置で、200〜500m ずれることがある）。足りないもの・撤去されたものがあれば、路線・向き・場所を聞いて一覧を直す。音声の早さ、「約○km」「この付近」の分かりやすさ。「表示しない」「登録を削除」・登録での置き換え。
+- 地図データの更新: 起動時のお知らせにオービスの行が出るか。次の定期実行（毎週月曜）で、オービスも取り直されるか（Summary の「オービス」）。
 
 v2.29 で入れたもの:
 
@@ -335,10 +364,9 @@ v2.23.1 で入れたもの:
 
 v2.23 で入れたもの:
 
-- TomTom の道路の流れ：渋滞の手前から（案内板と同じくらい前から）一覧・帯・状態の表示に出るか。流れのタイルが読めるか（「渋滞情報（確認用）」の「道路の流れ（タイル）」の枚数・値の範囲。値が 0〜1 でなければ属性の意味が想定と違う）。混雑（橙）が多すぎないか・渋滞でない所に出ないか（反対車線・並行する一般道・高架の下の道路）。タイルの無料枠（月何枚か）と通信量。
+- （TomTom の渋滞情報は v2.30 で取得先を替えた。上の v2.30 の項目で確かめる）
 - 照合の許容を 25m にしたことで、反対車線・分岐の先の渋滞が自分の車線に載らないか。
 - JCT で別の路線に入ったとき、約 1 分で新しい路線の渋滞が出るか。
-- 「キーを確かめる」で「ただし…取得できません」が出ないか（キーで流れのタイルが使えるか）。
 - Android Auto の画面の Google マップで案内しているとき、帯・ハイウェイの一覧の照合が働くか（「最近受け取ったナビの通知（15 件）」で、どの通知に案内が入っているか）。ほかのナビのアプリ（Yahoo!カーナビなど）を Android Auto で使ったとき。お知らせ・宣伝の通知を案内と取り違えないか。案内の通知が消えてから 6 秒残る帯が気にならないか。
 
 v2.22 で入れたもの:

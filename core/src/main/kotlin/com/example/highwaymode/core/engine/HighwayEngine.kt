@@ -78,11 +78,11 @@ class HighwayEngine(val config: EngineConfig = EngineConfig()) {
     val eta = EtaPredictor(driver)
     private val etaSmoother = EtaSmoother()
 
-    // ---- 通過した IC（v2.17）: 同じ IC の入口側などが、通過した直後にもう一度出ないように
-    /** 近くまで来た、おおよその位置のオービス（計算上の位置に着くときの走行距離と、そのときの進む方位） */
+    /** 近くまで来た、おおよその位置のオービス（計算上の位置に着くときの走行距離と、そのときの進む方位。v2.30） */
     private class PassingCamera(val view: FacilityView, val odometer: Double, val bearing: Double)
     private var passingCam: PassingCamera? = null
 
+    // ---- 通過した IC（v2.17）: 同じ IC の入口側などが、通過した直後にもう一度出ないように
     private class PassedIc(val key: String, val odometer: Double, val bearing: Double)
     private val passedIcs = ArrayList<PassedIc>()
     /** いちばん近い前方の IC（id・名前・距離・そのときの積算距離）。次の更新で消えていて、その位置を過ぎていたら通過とみなす */
